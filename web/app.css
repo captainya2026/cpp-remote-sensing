@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light;
+  --ink: #172e28;
+  --muted: #49645b;
+  --accent: #17604f;
+  --line: #d5e2dc;
+  --surface: #fff;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: #edf4f0; font: 1rem/1.55 system-ui, sans-serif; }
+a { color: var(--accent); }
+.app-header { background: #163c32; color: white; }
+.app-header .shell { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1.5rem; padding-block: .8rem; }
+.app-name { margin: 0; font-weight: 700; letter-spacing: .035em; }
+.app-nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.app-nav a { padding: .36rem .68rem; color: #e1f2ea; text-decoration: none; border-radius: .4rem; white-space: nowrap; }
+.app-nav a:hover, .app-nav a[aria-current] { color: #fff; background: #2b5b4e; }
+.shell, main { width: min(72rem, 100%); padding-inline: clamp(.75rem, 3vw, 2rem); margin-inline: auto; }
+main { padding-block: clamp(1rem, 4vw, 2.5rem); }
+h1, h2, h3 { line-height: 1.23; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); margin: 0 0 1rem; }
+h2 { font-size: 1.25rem; margin: 0 0 .9rem; }
+h3 { font-size: 1.05rem; margin: 0 0 .65rem; }
+.panel { min-width: 0; margin-block: .85rem; padding: clamp(.85rem, 2.5vw, 1.4rem); background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; }
+.workspace { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(0, 2fr); gap: .85rem; align-items: start; }
+.workspace > * { min-width: 0; }
+.workspace > .panel { margin-block: 0; }
+form, .controls, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+form.stack { display: grid; align-items: start; }
+label { display: grid; gap: .2rem; color: var(--muted); font-weight: 600; }
+input, button { max-width: 100%; min-width: 0; font: inherit; }
+input:not([type="range"]) { padding: .4rem; border: 1px solid var(--line); border-radius: .35rem; background: white; }
+input[type="range"] { width: min(100%, 20rem); accent-color: var(--accent); }
+button { padding: .45rem .72rem; border: 1px solid var(--accent); border-radius: .4rem; background: var(--accent); color: white; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }
+button.secondary { color: var(--accent); background: white; }
+:focus-visible { outline: 3px solid #bd640d; outline-offset: 2px; }
+[role="status"]:empty, #metrics:empty { display: none; }
+[role="status"] { color: var(--muted); min-height: 1.5em; }
+.parameters { display: grid; gap: .55rem; margin-top: .4rem; }
+.parameters input[type="number"] { width: 10rem; }
+.comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+figure { min-width: 0; margin: 0; }
+figure img, .raster img { display: block; max-width: 100%; max-height: 60vh; }
+figcaption { margin-bottom: .4rem; font-weight: 700; }
+.empty { color: var(--muted); }
+.raster { position: relative; width: fit-content; max-width: 100%; margin-top: .75rem; }
+.raster canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.swatch { display: inline-block; width: .8rem; height: .8rem; background: #1be0aa; vertical-align: middle; }
+.records { list-style: none; padding: 0; margin-bottom: 0; }
+.records li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .6rem; border-top: 1px solid var(--line); padding: .55rem 0; overflow-wrap: anywhere; }
+.subsection { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: 1rem; }
+.health { margin-top: 1.1rem; color: var(--muted); }
+.health p { display: inline; margin-left: .45rem; }
+@media (max-width: 50rem) { .workspace { grid-template-columns: 1fr; } }
+
+select { width: 100%; padding: .48rem; border: 1px solid var(--line); border-radius: .35rem; color: var(--ink); background: white; font: inherit; }
+#operation-help { margin: 0; }
+#histogram-chart { display: block; width: 100%; height: auto; background: #edf4f0; border-bottom: 1px solid var(--line); }
+.chart-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .9rem; }

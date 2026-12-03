@@ -7,7 +7,7 @@ int main() {
     constexpr int port = 8080;
 
     httplib::Server server;
-    register_routes(server);
+
 
     if (!server.set_mount_point("/", REMOTE_WEB_DIR)) {
         std::cerr << "Could not open web directory: " << REMOTE_WEB_DIR << '\n';
@@ -16,6 +16,13 @@ int main() {
 
     if (!server.bind_to_port(host, port)) {
         std::cerr << "Could not bind to " << host << ':' << port << '\n';
+        return 1;
+    }
+
+    try {
+        register_routes(server);
+    } catch (const std::exception& error) {
+        std::cerr << "Could not initialize backend: " << error.what() << '\n';
         return 1;
     }
 

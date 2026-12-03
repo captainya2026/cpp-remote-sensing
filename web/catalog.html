@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>影像目录和任务</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="shell">
+    <p class="app-name">遥感影像处理平台</p>
+    <nav class="app-nav" aria-label="主导航">
+      <a href="/">单图处理</a>
+      <a href="/catalog.html" aria-current="page">影像目录与任务</a>
+    </nav>
+  </div>
+</header>
+<main>
+
+  <h1>影像目录与任务</h1>
+  <p id="notice" role="status"></p>
+  <section class="panel">
+    <h2>登记影像</h2>
+    <form id="register">
+      <label>PNG 或 JPEG（最大 10 MB）<input type="file" name="image" accept="image/png,image/jpeg" required></label>
+      <label>影像名称<input name="name" maxlength="80" required></label>
+      <label>样区<input name="area" maxlength="80"></label>
+      <label>采集日期<input name="date" type="date" max="9999-12-31"></label>
+      <button type="submit">登记</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>影像目录</h2>
+    <form id="filter">
+      <label>名称<input name="name"></label>
+      <label>样区<input name="area"></label>
+      <label>采集日期<input name="date" type="date"></label>
+      <button type="submit">查询</button>
+    </form>
+    <p id="empty-images" hidden>没有符合条件的影像。</p>
+    <ul class="records" id="images"></ul>
+  </section>
+  <section class="panel">
+    <h2>任务列表</h2>
+    <p id="empty-tasks" hidden>还没有分析任务。</p>
+    <ul class="records" id="tasks"></ul>
+  </section>
+  <section class="panel" id="viewer" hidden>
+    <h2 id="viewer-title"></h2>
+    <div class="controls">
+      <button id="analyze" type="button">提交 Otsu 分割任务</button>
+      <label id="opacity-label" hidden>掩膜不透明度
+        <input id="opacity" type="range" min="0" max="100" value="60">
+      </label>
+      <label id="layer-control" hidden>显示掩膜
+        <input id="show-layer" type="checkbox" checked>
+      </label>
+      <a id="result-download" hidden download>下载掩膜</a>
+    </div>
+    <p id="legend" hidden><span class="swatch"></span> 阈值分割保留区域，小于 8 像素的区域已过滤。</p>
+    <p id="metrics"></p>
+    <div class="raster">
+      <img id="base" alt="目录影像">
+      <canvas id="overlay" aria-label="阈值分割区域" hidden></canvas>
+    </div>
+    <div class="subsection" id="evaluation" hidden>
+      <h3>检查分割结果</h3>
+      <form id="evaluate">
+        <label>同尺寸、已对齐的黑白参考 PNG
+          <input type="file" id="reference" accept="image/png" required>
+        </label>
+        <button type="submit">计算 IoU 和 Dice</button>
+      </form>
+      <p id="evaluation-status" role="status"></p>
+    </div>
+  </section>
+</main>
+<script src="/catalog.js" defer></script>
+</body>
+</html>

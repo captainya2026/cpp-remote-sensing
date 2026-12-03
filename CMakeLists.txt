@@ -4,9 +4,11 @@ project(RemoteSensingPlatform LANGUAGES CXX)
 add_executable(remote_backend
     backend/main.cpp
     backend/routes.cpp
+    backend/catalog.cpp
 )
 target_compile_features(remote_backend PRIVATE cxx_std_17)
 target_compile_definitions(remote_backend PRIVATE
+    REMOTE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     REMOTE_WEB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/web"
 )
 set_target_properties(remote_backend PROPERTIES CXX_EXTENSIONS OFF)
@@ -15,7 +17,7 @@ if(MSVC)
     target_compile_options(remote_backend PRIVATE /EHsc)
 endif()
 if(WIN32)
-    target_link_libraries(remote_backend PRIVATE ws2_32)
+    target_link_libraries(remote_backend PRIVATE ws2_32 winsqlite3)
 endif()
 
 # Use the local Windows installation as a hint. Other machines can set OpenCV_DIR.
@@ -33,4 +35,3 @@ if(WIN32 AND TARGET opencv_world)
         VERBATIM
     )
 endif()
-

@@ -1,5 +1,7 @@
 #include "routes.hpp"
+#include "catalog.hpp"
 #include <httplib.h>
+#include <array>
 #include <charconv>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -38,7 +40,8 @@ void register_routes(httplib::Server& server) {
 
         const bool binary = request.path == "/api/images/threshold";
         const bool edges = request.path == "/api/images/edges";
-        const bool grayscale = binary || edges || request.path == "/api/images/grayscale";
+        const bool histogram = request.path == "/api/images/histogram";
+        const bool grayscale = binary || edges || histogram || request.path == "/api/images/grayscale";
         int min_region = 1;
         if (binary && request.has_param("min_region")) {
             const auto value = request.get_param_value("min_region");
@@ -76,6 +79,23 @@ void register_routes(httplib::Server& server) {
         if (image.empty()) {
             response.status = 422;
             response.set_content(R"({"error":"Unable to decode this image."})", "application/json");
+            return;
+        }
+
+        if (histogram) {
+            std::array<std::size_t, 256> counts{};
+            for (int row = 0; row < image.rows; ++row) {
+                const auto* pixels = image.ptr<unsigned char>(row);
+                for (int col = 0; col < image.cols; ++col) {
+                    ++counts[pixels[col]];
+                }
+            }
+            std::string json = "{\"bins\":[";
+            for (std::size_t index = 0; index < counts.size(); ++index) {
+                if (index > 0) { json += ','; }
+                json += std::to_string(counts[index]);
+            }
+            response.set_content(json + "]}", "application/json");
             return;
         }
 
@@ -138,11 +158,10 @@ void register_routes(httplib::Server& server) {
                              ",\"height\":" + std::to_string(image.rows) + "}", "application/json");
     };
 
+    register_catalog_routes(server, handle_image);
     server.Post("/api/images", handle_image);
     server.Post("/api/images/grayscale", handle_image);
     server.Post("/api/images/edges", handle_image);
+    server.Post("/api/images/histogram", handle_image);
     server.Post("/api/images/threshold", handle_image);
 }
-
-
-

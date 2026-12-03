@@ -4,51 +4,60 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>遥感影像处理平台</title>
-  <style>
-    body { margin: 0; padding: 12vh 1.25rem 2rem; background: #f2f5f4; color: #182c27; font: 1rem/1.6 system-ui, sans-serif; }
-    main { max-width: 56rem; margin: auto; padding: 2rem; background: white; border: 1px solid #d3dfda; border-radius: 1rem; }
-    h1 { margin-top: 0; line-height: 1.3; }
-    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #17604f; color: white; font: inherit; cursor: pointer; }
-    button:disabled { opacity: .65; cursor: wait; }
-    [role="status"] { min-height: 1.6em; margin-bottom: 0; }
-    form { border-top: 1px solid #d3dfda; margin-top: 1.5rem; padding-top: 1rem; }
-    form label, form input { display: block; margin-bottom: .75rem; }
-    figure { margin: 1rem 0 0; }
-    figure img { display: block; max-width: 100%; max-height: 55vh; margin-bottom: .5rem; }
-    figure a { color: #17604f; }
-    figcaption { margin-bottom: .5rem; font-weight: 600; }
-    .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
-    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-    input[type="range"] { width: min(100%, 20rem); }
-    .parameters { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: 1rem; }
-    .parameters input[type="number"] { width: 9rem; padding: .35rem; }
-  </style>
+  <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<header class="app-header">
+  <div class="shell">
+    <p class="app-name">遥感影像处理平台</p>
+    <nav class="app-nav" aria-label="主导航">
+      <a href="/" aria-current="page">单图处理</a>
+      <a href="/catalog.html">影像目录与任务</a>
+    </nav>
+  </div>
+</header>
   <main>
-    <h1>遥感影像处理平台</h1>
-    <button id="check" type="button">测试后端连接</button>
-    <p id="status" role="status">等待测试</p>
-    <form id="upload">
+    <h1>单图处理</h1>
+    <div class="workspace">
+    <section class="panel">
+    <h2>处理设置</h2>
+    <form id="upload" class="stack">
       <label for="image">选择 PNG 或 JPEG 影像（最大 10 MB）</label>
       <input id="image" name="image" type="file" accept="image/png,image/jpeg" required>
-      <div class="actions">
-        <button type="submit">上传并读取尺寸</button>
-        <button id="grayscale" type="submit">转为灰度图</button>
-        <button id="edges" type="submit">检测边缘</button>
-        <button id="binary" type="submit">应用手动阈值</button>
-        <button id="automatic" type="submit">自动阈值（Otsu）</button>
+      <label for="operation">处理方式</label>
+      <select id="operation">
+        <optgroup label="了解影像">
+          <option value="size">读取尺寸</option>
+          <option value="histogram">灰度直方图</option>
+        </optgroup>
+        <optgroup label="预处理">
+          <option value="grayscale">灰度转换</option>
+          <option value="edges">边缘检测</option>
+        </optgroup>
+        <optgroup label="阈值分割">
+          <option value="manual">手动阈值</option>
+          <option value="automatic">自动阈值（Otsu）</option>
+        </optgroup>
+      </select>
+      <p id="operation-help" class="empty"></p>
+      <div id="manual-settings" hidden>
+        <label for="threshold">亮度阈值 <output id="threshold-value" for="threshold">128</output></label>
+        <input id="threshold" type="range" min="0" max="255" value="128">
       </div>
-      <label for="threshold">亮度阈值 <output id="threshold-value" for="threshold">128</output></label>
-      <input id="threshold" type="range" min="0" max="255" value="128">
-      <div class="parameters">
+      <div class="parameters" id="segmentation-settings" hidden>
         <label>最小连通区域（像素）
-          <input id="min-region" type="number" min="1" max="1000000" step="1" value="1" required>
+          <input id="min-region" type="number" min="1" max="1000000" step="1" value="1" required disabled>
         </label>
         <label>像元边长（米/像素，可选）
-          <input id="pixel-size" type="number" min="0.000001" max="1000000" step="any" placeholder="例如 0.5">
+          <input id="pixel-size" type="number" min="0.000001" max="1000000" step="any" placeholder="例如 0.5" disabled>
         </label>
       </div>
+      <button id="run" type="submit">运行处理</button>
+    </form>
+    </section>
+    <section class="panel">
+      <h2>预览与结果</h2>
+      <p id="preview-empty" class="empty">选择影像后即可预览。运行算法后，结果会显示在原图旁边。</p>
       <p id="image-status" role="status"></p>
       <div class="comparison">
         <figure id="original" hidden>
@@ -61,8 +70,19 @@
           <a id="download" download="grayscale.png">下载结果 PNG</a>
         </figure>
       </div>
-    </form>
-    <p><button id="export" type="button" hidden>导出二值化记录（CSV）</button></p>
+      <figure id="histogram" class="subsection" hidden>
+        <figcaption>灰度直方图</figcaption>
+        <canvas id="histogram-chart" width="512" height="180" role="img" aria-label="从黑色到白色的像素数分布"></canvas>
+        <div class="chart-axis"><span>0 · 黑</span><span>255 · 白</span></div>
+      </figure>
+      <p><button id="export" class="secondary" type="button" hidden>导出二值化记录（CSV）</button></p>
+    </section>
+    </div>
+    <details class="health">
+      <summary>服务状态</summary>
+      <button id="check" class="secondary" type="button">测试后端连接</button>
+      <p id="status" role="status"></p>
+    </details>
   </main>
   <script>
     const button = document.querySelector('#check');
@@ -89,16 +109,49 @@
     });
     const upload = document.querySelector('#upload');
     const imageStatus = document.querySelector('#image-status');
-    const uploadButtons = upload.querySelectorAll('button');
-    const grayscaleButton = document.querySelector('#grayscale');
-    const edgesButton = document.querySelector('#edges');
+    const operation = document.querySelector('#operation');
+    const operationHelp = document.querySelector('#operation-help');
+    const run = document.querySelector('#run');
     const minRegion = document.querySelector('#min-region');
     const pixelSize = document.querySelector('#pixel-size');
     const result = document.querySelector('#result');
     const preview = document.querySelector('#preview');
     const download = document.querySelector('#download');
-    const binaryButton = document.querySelector('#binary');
-    const automaticButton = document.querySelector('#automatic');
+    const histogram = document.querySelector('#histogram');
+    const methods = {
+      size: '查看影像的宽度和高度。',
+      histogram: '统计 0 至 255 各灰度值的像素数量，可用来选阈值。',
+      grayscale: '将彩色影像转换为灰度图。',
+      edges: '先降噪，再用 Canny 检测边缘。',
+      manual: '亮度高于设定阈值的像素会变白。',
+      automatic: '根据灰度分布自动选择阈值。'
+    };
+    function updateSettings() {
+      const binary = operation.value === 'manual' || operation.value === 'automatic';
+      document.querySelector('#manual-settings').hidden = operation.value !== 'manual';
+      document.querySelector('#segmentation-settings').hidden = !binary;
+      minRegion.disabled = !binary;
+      pixelSize.disabled = !binary;
+      operationHelp.textContent = methods[operation.value];
+    }
+    operation.addEventListener('change', updateSettings);
+    updateSettings();
+
+    function drawHistogram(bins) {
+      const chart = document.querySelector('#histogram-chart');
+      const context = chart.getContext('2d');
+      const peak = Math.max(...bins, 1);
+      const barWidth = chart.width / bins.length;
+      context.clearRect(0, 0, chart.width, chart.height);
+      context.fillStyle = '#17604f';
+      for (const [gray, count] of bins.entries()) {
+        const height = count / peak * chart.height;
+        context.fillRect(gray * barWidth, chart.height - height, barWidth, height);
+      }
+      histogram.hidden = false;
+      return bins.indexOf(peak);
+    }
+
     const exportButton = document.querySelector('#export');
     const records = [];
 
@@ -118,6 +171,7 @@
     const thresholdValue = document.querySelector('#threshold-value');
     const original = document.querySelector('#original');
     const sourcePreview = document.querySelector('#source-preview');
+    const previewEmpty = document.querySelector('#preview-empty');
     const resultTitle = document.querySelector('#result-title');
     let previewUrl;
     let sourceUrl;
@@ -134,6 +188,7 @@
       preview.removeAttribute('src');
       download.removeAttribute('href');
       result.hidden = true;
+      histogram.hidden = true;
     }
 
     upload.elements.image.addEventListener('change', () => {
@@ -145,11 +200,13 @@
       }
       sourcePreview.removeAttribute('src');
       original.hidden = true;
+      previewEmpty.hidden = false;
       const file = upload.elements.image.files[0];
       if (file && file.size <= 10 * 1024 * 1024) {
         sourceUrl = URL.createObjectURL(file);
         sourcePreview.src = sourceUrl;
         original.hidden = false;
+        previewEmpty.hidden = true;
       }
     });
 
@@ -160,16 +217,19 @@
         return;
       }
 
-      const grayscale = event.submitter === grayscaleButton;
-      const edges = event.submitter === edgesButton;
-      const automatic = event.submitter === automaticButton;
-      const binary = automatic || event.submitter === binaryButton;
+      const selected = operation.value;
+      const grayscale = selected === 'grayscale';
+      const edges = selected === 'edges';
+      const automatic = selected === 'automatic';
+      const binary = automatic || selected === 'manual';
       const selectedThreshold = threshold.value;
       let endpoint = '/api/images';
       if (grayscale) {
         endpoint += '/grayscale';
       } else if (edges) {
         endpoint += '/edges';
+      } else if (selected === 'histogram') {
+        endpoint += '/histogram';
       } else if (binary) {
         const settings = new URLSearchParams({
           threshold: automatic ? 'auto' : selectedThreshold,
@@ -178,7 +238,8 @@
         endpoint += '/threshold?' + settings;
       }
       clearPreview();
-      uploadButtons.forEach((button) => { button.disabled = true; });
+      run.disabled = true;
+      operation.disabled = true;
       upload.elements.image.disabled = true;
       threshold.disabled = true;
       minRegion.disabled = true;
@@ -225,22 +286,22 @@
           return;
         }
         const image = await response.json();
+        if (selected === 'histogram') {
+          const peak = drawHistogram(image.bins);
+          imageStatus.textContent = '最常见灰度 ' + peak + '（' + image.bins[peak] + ' 像素）';
+          return;
+        }
         imageStatus.textContent = `宽 ${image.width} 像素，高 ${image.height} 像素`;
       } catch (error) {
         imageStatus.textContent = '上传失败：' + error.message;
       } finally {
-        uploadButtons.forEach((button) => { button.disabled = false; });
+        run.disabled = false;
+        operation.disabled = false;
         upload.elements.image.disabled = false;
         threshold.disabled = false;
-        minRegion.disabled = false;
-        pixelSize.disabled = false;
+        updateSettings();
       }
     });
   </script>
 </body>
 </html>
-
-
-
-
-
