@@ -17,3 +17,20 @@ endif()
 if(WIN32)
     target_link_libraries(remote_backend PRIVATE ws2_32)
 endif()
+
+# Use the local Windows installation as a hint. Other machines can set OpenCV_DIR.
+if(WIN32)
+    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc HINTS "C:/opencv/build")
+else()
+    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc)
+endif()
+target_link_libraries(remote_backend PRIVATE opencv_core opencv_imgcodecs opencv_imgproc)
+
+if(WIN32 AND TARGET opencv_world)
+    add_custom_command(TARGET remote_backend POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:opencv_world>" "$<TARGET_FILE_DIR:remote_backend>"
+        VERBATIM
+    )
+endif()
+

@@ -6,11 +6,22 @@
   <title>遥感影像处理平台</title>
   <style>
     body { margin: 0; padding: 12vh 1.25rem 2rem; background: #f2f5f4; color: #182c27; font: 1rem/1.6 system-ui, sans-serif; }
-    main { max-width: 36rem; margin: auto; padding: 2rem; background: white; border: 1px solid #d3dfda; border-radius: 1rem; }
+    main { max-width: 56rem; margin: auto; padding: 2rem; background: white; border: 1px solid #d3dfda; border-radius: 1rem; }
     h1 { margin-top: 0; line-height: 1.3; }
     button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #17604f; color: white; font: inherit; cursor: pointer; }
     button:disabled { opacity: .65; cursor: wait; }
-    #status { min-height: 1.6em; margin-bottom: 0; }
+    [role="status"] { min-height: 1.6em; margin-bottom: 0; }
+    form { border-top: 1px solid #d3dfda; margin-top: 1.5rem; padding-top: 1rem; }
+    form label, form input { display: block; margin-bottom: .75rem; }
+    figure { margin: 1rem 0 0; }
+    figure img { display: block; max-width: 100%; max-height: 55vh; margin-bottom: .5rem; }
+    figure a { color: #17604f; }
+    figcaption { margin-bottom: .5rem; font-weight: 600; }
+    .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    input[type="range"] { width: min(100%, 20rem); }
+    .parameters { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: 1rem; }
+    .parameters input[type="number"] { width: 9rem; padding: .35rem; }
   </style>
 </head>
 <body>
@@ -18,6 +29,40 @@
     <h1>遥感影像处理平台</h1>
     <button id="check" type="button">测试后端连接</button>
     <p id="status" role="status">等待测试</p>
+    <form id="upload">
+      <label for="image">选择 PNG 或 JPEG 影像（最大 10 MB）</label>
+      <input id="image" name="image" type="file" accept="image/png,image/jpeg" required>
+      <div class="actions">
+        <button type="submit">上传并读取尺寸</button>
+        <button id="grayscale" type="submit">转为灰度图</button>
+        <button id="edges" type="submit">检测边缘</button>
+        <button id="binary" type="submit">应用手动阈值</button>
+        <button id="automatic" type="submit">自动阈值（Otsu）</button>
+      </div>
+      <label for="threshold">亮度阈值 <output id="threshold-value" for="threshold">128</output></label>
+      <input id="threshold" type="range" min="0" max="255" value="128">
+      <div class="parameters">
+        <label>最小连通区域（像素）
+          <input id="min-region" type="number" min="1" max="1000000" step="1" value="1" required>
+        </label>
+        <label>像元边长（米/像素，可选）
+          <input id="pixel-size" type="number" min="0.000001" max="1000000" step="any" placeholder="例如 0.5">
+        </label>
+      </div>
+      <p id="image-status" role="status"></p>
+      <div class="comparison">
+        <figure id="original" hidden>
+          <figcaption>原图</figcaption>
+          <img id="source-preview" alt="所选影像">
+        </figure>
+        <figure id="result" hidden>
+          <figcaption id="result-title">处理结果</figcaption>
+          <img id="preview" alt="处理后的影像">
+          <a id="download" download="grayscale.png">下载结果 PNG</a>
+        </figure>
+      </div>
+    </form>
+    <p><button id="export" type="button" hidden>导出二值化记录（CSV）</button></p>
   </main>
   <script>
     const button = document.querySelector('#check');
@@ -42,6 +87,160 @@
         button.disabled = false;
       }
     });
+    const upload = document.querySelector('#upload');
+    const imageStatus = document.querySelector('#image-status');
+    const uploadButtons = upload.querySelectorAll('button');
+    const grayscaleButton = document.querySelector('#grayscale');
+    const edgesButton = document.querySelector('#edges');
+    const minRegion = document.querySelector('#min-region');
+    const pixelSize = document.querySelector('#pixel-size');
+    const result = document.querySelector('#result');
+    const preview = document.querySelector('#preview');
+    const download = document.querySelector('#download');
+    const binaryButton = document.querySelector('#binary');
+    const automaticButton = document.querySelector('#automatic');
+    const exportButton = document.querySelector('#export');
+    const records = [];
+
+    exportButton.addEventListener('click', () => {
+      const headings = ['方法', '阈值', '白色像素数', '总像素数', '白色像素占比（%）', '最小连通区域（像素）', '连通区域数', '像元边长（米/像素）', '白色区域估算面积（平方米）'];
+      const rows = [headings, ...records].map((row) => row.join(','));
+      const url = URL.createObjectURL(new Blob(['\ufeff', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'threshold-results.csv';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    const threshold = document.querySelector('#threshold');
+    const thresholdValue = document.querySelector('#threshold-value');
+    const original = document.querySelector('#original');
+    const sourcePreview = document.querySelector('#source-preview');
+    const resultTitle = document.querySelector('#result-title');
+    let previewUrl;
+    let sourceUrl;
+
+    threshold.addEventListener('input', () => {
+      thresholdValue.textContent = threshold.value;
+    });
+
+    function clearPreview() {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = undefined;
+      }
+      preview.removeAttribute('src');
+      download.removeAttribute('href');
+      result.hidden = true;
+    }
+
+    upload.elements.image.addEventListener('change', () => {
+      clearPreview();
+      imageStatus.textContent = '';
+      if (sourceUrl) {
+        URL.revokeObjectURL(sourceUrl);
+        sourceUrl = undefined;
+      }
+      sourcePreview.removeAttribute('src');
+      original.hidden = true;
+      const file = upload.elements.image.files[0];
+      if (file && file.size <= 10 * 1024 * 1024) {
+        sourceUrl = URL.createObjectURL(file);
+        sourcePreview.src = sourceUrl;
+        original.hidden = false;
+      }
+    });
+
+    upload.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (upload.elements.image.files[0].size > 10 * 1024 * 1024) {
+        imageStatus.textContent = '文件超过 10 MB，请选择较小的影像。';
+        return;
+      }
+
+      const grayscale = event.submitter === grayscaleButton;
+      const edges = event.submitter === edgesButton;
+      const automatic = event.submitter === automaticButton;
+      const binary = automatic || event.submitter === binaryButton;
+      const selectedThreshold = threshold.value;
+      let endpoint = '/api/images';
+      if (grayscale) {
+        endpoint += '/grayscale';
+      } else if (edges) {
+        endpoint += '/edges';
+      } else if (binary) {
+        const settings = new URLSearchParams({
+          threshold: automatic ? 'auto' : selectedThreshold,
+          min_region: minRegion.value,
+        });
+        endpoint += '/threshold?' + settings;
+      }
+      clearPreview();
+      uploadButtons.forEach((button) => { button.disabled = true; });
+      upload.elements.image.disabled = true;
+      threshold.disabled = true;
+      minRegion.disabled = true;
+      pixelSize.disabled = true;
+      const form = new FormData();
+      form.set('image', upload.elements.image.files[0]);
+      imageStatus.textContent = grayscale || edges || binary ? '正在处理影像…' : '正在读取影像…';
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          body: form,
+        });
+        if (!response.ok) {
+          const messages = {
+            400: '请检查所选影像和处理参数。',
+            413: '文件超过 10 MB。',
+            415: '请选择 PNG 或 JPEG 影像。',
+            422: '影像无法读取，文件可能已损坏。',
+          };
+          throw new Error(messages[response.status] || ('HTTP ' + response.status));
+        }
+        if (grayscale || edges || binary) {
+          previewUrl = URL.createObjectURL(await response.blob());
+          preview.src = previewUrl;
+          download.href = previewUrl;
+          result.hidden = false;
+          const appliedThreshold = response.headers.get('X-Threshold');
+          const method = automatic ? 'Otsu' : '手动';
+          resultTitle.textContent = binary ? '二值图（' + method + '阈值 ' + appliedThreshold + '）' : (edges ? '边缘图（Canny）' : '灰度图');
+          download.download = binary ? 'threshold-' + appliedThreshold + '.png' : (edges ? 'edges.png' : 'grayscale.png');
+          imageStatus.textContent = edges ? '边缘检测完成' : '灰度处理完成';
+          if (binary) {
+            const white = Number(response.headers.get('X-White-Pixels'));
+            const total = Number(response.headers.get('X-Total-Pixels'));
+            const percentage = (100 * white / total).toFixed(1);
+            const regions = Number(response.headers.get('X-Region-Count'));
+            const meters = pixelSize.value;
+            const area = meters ? (white * Number(meters) ** 2).toPrecision(6) : '';
+            records.push([method, appliedThreshold, white, total, percentage, minRegion.value, regions, meters, area]);
+            exportButton.hidden = false;
+            imageStatus.textContent = '白色像素占比 ' + percentage + '%（' + white + ' / ' + total + '），'
+              + regions + ' 个连通区域' + (area ? '，白色区域估算面积 ' + Number(area).toLocaleString('zh-CN', { maximumSignificantDigits: 6 }) + ' 平方米' : '');
+          }
+          return;
+        }
+        const image = await response.json();
+        imageStatus.textContent = `宽 ${image.width} 像素，高 ${image.height} 像素`;
+      } catch (error) {
+        imageStatus.textContent = '上传失败：' + error.message;
+      } finally {
+        uploadButtons.forEach((button) => { button.disabled = false; });
+        upload.elements.image.disabled = false;
+        threshold.disabled = false;
+        minRegion.disabled = false;
+        pixelSize.disabled = false;
+      }
+    });
   </script>
 </body>
 </html>
+
+
+
+
+
