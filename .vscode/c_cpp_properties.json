@@ -1,0 +1,16 @@
+{
+    "configurations": [
+        {
+            "name": "Windows x64",
+            "includePath": [
+                "${workspaceFolder}/third_party/cpp-httplib"
+            ],
+            "defines": [
+                "REMOTE_WEB_DIR=\"${workspaceFolder}/web\""
+            ],
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-msvc-x64"
+        }
+    ],
+    "version": 4
+}
