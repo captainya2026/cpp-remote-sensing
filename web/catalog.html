@@ -11,15 +11,16 @@
   <div class="shell">
     <p class="app-name">遥感影像处理平台</p>
     <nav class="app-nav" aria-label="主导航">
-      <a href="/">单图处理</a>
-      <a href="/catalog.html" aria-current="page">影像目录与任务</a>
+      <a href="/scenes.html">地表调查</a>
+      <a href="/">影像工具</a>
+      <a href="/catalog.html" aria-current="page">建筑调查与影像库</a>
     </nav>
   </div>
 </header>
 <main>
 
-  <h1>影像目录与任务</h1>
-  <p id="notice" role="status"></p>
+  <h1>建筑调查与影像库</h1>
+  <p>登记航拍影像，打开目录记录并选择建筑物提取。任务完成后，查看屋顶覆盖范围并核对参考标注。</p><p id="notice" role="status"></p>
   <section class="panel">
     <h2>登记影像</h2>
     <form id="register">
@@ -66,6 +67,7 @@
           <select id="task-method">
             <option value="auto">自动阈值（Otsu）</option>
             <option value="manual">手动阈值</option>
+            <option value="buildings">建筑物提取（Panoptes ONNX，512 × 512）</option>
           </select>
         </label>
         <label id="task-threshold-label" hidden>阈值（0–255）
@@ -85,7 +87,7 @@
       <a id="result-download" hidden download>下载掩膜</a>
     </div>
     <p id="legend" hidden><span class="swatch"></span> 阈值分割保留区域。</p>
-    <p id="metrics"></p>
+    <p id="metrics"></p><section class="insight" id="footprint" hidden><h3>建筑覆盖面积估算</h3><label>正射影像方形像元边长（米）<input id="resolution" type="number" min="0" step="any" placeholder="请查阅影像元数据"></label><p id="estimate"></p><small>按预测屋顶投影计算。相邻屋顶可能连成一片，连通区域数不能直接作为建筑栋数。</small></section>
     <div class="raster">
       <img id="base" alt="目录影像">
       <canvas id="overlay" aria-label="阈值分割区域" hidden></canvas>

@@ -22,6 +22,7 @@ taskMethod.addEventListener('change', () => {
 });
 
 function taskMethodName(task) {
+  if (task.requested_threshold === 'buildings') return '建筑物提取（Panoptes v1）';
   return task.requested_threshold === 'auto' ? 'Otsu' : '手动';
 }
 
@@ -35,7 +36,7 @@ exportTasks.addEventListener('click', () => {
   const columns = ['任务编号', '影像编号', '影像名称', '时间（UTC）', '算法',
     '实际阈值', '最小区域像素', '连通区域数', '前景像素', '总像素', '前景占比（%）'];
   const rows = taskList.filter((task) => task.state === 'completed').map((task) => [
-    task.task_id, task.image_id, task.name, task.created, taskMethodName(task), task.threshold,
+    task.task_id, task.image_id, task.name, task.created, taskMethodName(task), task.requested_threshold === 'buildings' ? '' : task.threshold,
     task.min_region, task.regions, task.white, task.total, (100 * task.white / task.total).toFixed(2),
   ]);
   const csv = [columns, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
@@ -94,6 +95,8 @@ function showImage(image) {
   layerToggle.checked = true;
   select('viewer-title').textContent = image.name;
   select('metrics').textContent = '';
+  select('footprint').hidden = true;
+  select('resolution').value = '';
   base.src = image.preview_url || '/api/catalog/' + image.image_id + '/preview';
   overlay.hidden = true;
   select('opacity-label').hidden = true;
@@ -135,12 +138,28 @@ async function showResult(task) {
   select('layer-control').hidden = false;
   evaluation.hidden = false;
   select('opacity-label').hidden = false;
-  select('legend').hidden = false;
+  const legend = select('legend');
+  legend.lastChild.textContent = task.requested_threshold === 'buildings'
+    ? ' 模型预测的建筑物区域。' : ' 阈值分割保留区域。';
+  legend.hidden = false;
   download.href = task.result_url;
   download.download = 'task-' + task.task_id + '-mask.png';
   download.hidden = false;
+  if (task.requested_threshold === 'buildings') {
+    select('footprint').hidden = false;
+    const resolution = select('resolution');
+    const updateArea = () => {
+      const size = resolution.valueAsNumber;
+      const area = task.white * size * size;
+      select('estimate').textContent = size > 0 && Number.isFinite(area)
+        ? '预测建筑覆盖约 ' + area.toLocaleString('zh-CN', {maximumFractionDigits: 2}) + ' 平方米'
+        : '填写分辨率后，可将掩膜像素换算成平方米。';
+    };
+    resolution.oninput = updateArea;
+    updateArea();
+  }
   const percentage = (100 * task.white / task.total).toFixed(1);
-  select('metrics').textContent = '任务 #' + task.task_id + ' · ' + taskMethodName(task) + '阈值 ' + task.threshold
+  select('metrics').textContent = '任务 #' + task.task_id + ' · ' + taskMethodName(task) + (task.requested_threshold === 'buildings' ? '' : '阈值 ' + task.threshold)
     + ' · 最小区域 ' + task.min_region + ' 像素'
     + ' · ' + task.regions + ' 个连通区域 · 像素占比 ' + percentage + '%';
 }
@@ -263,6 +282,7 @@ select('edit-image').addEventListener('close', () => { select('edit-status').tex
 
 async function loadImages() {
   const images = await request('/api/catalog?' + new URLSearchParams(new FormData(filter)));
+  images.sort((left, right) => left.image_id - right.image_id);
   select('images').replaceChildren();
   select('empty-images').hidden = images.length > 0;
   for (const [index, image] of images.entries()) {
@@ -352,7 +372,7 @@ taskForm.addEventListener('submit', async (event) => {
   analyze.disabled = true;
   try {
     const settings = new URLSearchParams({
-      threshold: taskMethod.value === 'auto' ? 'auto' : taskThreshold.value,
+      threshold: taskMethod.value === 'manual' ? taskThreshold.value : taskMethod.value,
       min_region: taskMinRegion.value,
     });
     const task = await request('/api/catalog/' + currentImage.image_id + '/tasks?' + settings, { method: 'POST' });

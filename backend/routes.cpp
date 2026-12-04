@@ -3,8 +3,13 @@
 #include <httplib.h>
 #include <array>
 #include <charconv>
+#include <opencv2/dnn.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -38,8 +43,10 @@ void register_routes(httplib::Server& server) {
             return;
         }
 
-        const bool binary = request.path == "/api/images/threshold";
+        const bool buildings = request.path == "/api/images/buildings";
+        const bool binary = buildings || request.path == "/api/images/threshold";
         const bool edges = request.path == "/api/images/edges";
+        const bool land_cover = request.path == "/api/images/land-cover";
         const bool histogram = request.path == "/api/images/histogram";
         const bool grayscale = binary || edges || histogram || request.path == "/api/images/grayscale";
         int min_region = 1;
@@ -56,7 +63,7 @@ void register_routes(httplib::Server& server) {
         }
         const bool automatic = binary && request.get_param_value("threshold") == "auto";
         int threshold = 0;
-        if (binary && !automatic) {
+        if (binary && !automatic && !buildings) {
             const auto value = request.get_param_value("threshold");
             const auto end = value.data() + value.size();
             const auto parsed = std::from_chars(value.data(), end, threshold);
@@ -67,7 +74,7 @@ void register_routes(httplib::Server& server) {
                 return;
             }
         }
-        const int mode = grayscale ? cv::IMREAD_GRAYSCALE : cv::IMREAD_COLOR;
+        const int mode = grayscale && !buildings ? cv::IMREAD_GRAYSCALE : cv::IMREAD_COLOR;
         cv::Mat image;
         try {
             const std::vector<unsigned char> bytes(file.content.begin(), file.content.end());
@@ -79,6 +86,71 @@ void register_routes(httplib::Server& server) {
         if (image.empty()) {
             response.status = 422;
             response.set_content(R"({"error":"Unable to decode this image."})", "application/json");
+            return;
+        }
+
+        if (land_cover) {
+            if (image.size() != cv::Size(64, 64)) {
+                response.status = 422;
+                response.set_content(R"({"error":"EuroSAT requires a 64 x 64 RGB satellite tile."})", "application/json");
+                return;
+            }
+            try {
+                cv::Mat resized;
+                cv::resize(image, resized, {232, 232}, 0, 0, cv::INTER_CUBIC);
+                auto input = cv::dnn::blobFromImage(resized(cv::Rect(4, 4, 224, 224)), 1.0 / 255,
+                                                    {224, 224}, {}, true);
+                const float means[] = {0.3445f, 0.3803f, 0.4077f};
+                const float deviations[] = {0.0915f, 0.0652f, 0.0553f};
+                for (int channel = 0; channel < 3; ++channel) {
+                    auto* plane = input.ptr<float>(0, channel);
+                    for (int i = 0; i < 224 * 224; ++i) {
+                        plane[i] = (plane[i] - means[channel]) / deviations[channel];
+                    }
+                }
+                cv::Mat output;
+                {
+                    static std::mutex model_mutex;
+                    std::lock_guard<std::mutex> lock(model_mutex);
+                    static auto model = cv::dnn::readNetFromONNX(REMOTE_EUROSAT_MODEL);
+                    model.setInput(input);
+                    output = model.forward().clone();
+                }
+                if (output.total() != 10 || output.type() != CV_32F || !cv::checkRange(output)) {
+                    throw std::runtime_error("Unexpected EuroSAT model output.");
+                }
+                // Order comes from the source model config and labeled dataset features.
+                const std::array<const char*, 10> labels = {
+                    "Forest", "River", "Highway", "AnnualCrop", "SeaLake",
+                    "HerbaceousVegetation", "Industrial", "Residential", "PermanentCrop", "Pasture"
+                };
+                const auto* logits = output.ptr<float>();
+                const auto peak = *std::max_element(logits, logits + labels.size());
+                std::array<double, 10> probabilities{};
+                std::array<int, 10> ranking{};
+                double sum = 0;
+                for (int i = 0; i < 10; ++i) {
+                    ranking[i] = i;
+                    probabilities[i] = std::exp(static_cast<double>(logits[i]) - peak);
+                    sum += probabilities[i];
+                }
+                std::stable_sort(ranking.begin(), ranking.end(), [&](int a, int b) {
+                    return probabilities[a] > probabilities[b];
+                });
+                std::string json = "{\"predictions\":[";
+                for (int rank = 0; rank < 3; ++rank) {
+                    if (rank) { json += ','; }
+                    const auto index = ranking[rank];
+                    json += std::string("{\"label\":\"") + labels[index] +
+                            "\",\"probability\":" + std::to_string(probabilities[index] / sum) + '}';
+                }
+                response.set_content(json + "]}", "application/json");
+            } catch (const std::exception& error) {
+                std::cerr << "EuroSAT inference: " << error.what() << '\n';
+                response.status = 503;
+                response.set_content(R"({"error":"EuroSAT model unavailable. Check models/eurosat-resnet50-opencv.onnx."})",
+                                     "application/json");
+            }
             return;
         }
 
@@ -99,13 +171,35 @@ void register_routes(httplib::Server& server) {
             return;
         }
 
+        if (buildings && image.size() != cv::Size(512, 512)) {
+            response.status = 422;
+            response.set_header("X-Task-Error", "The building model requires a 512 x 512 image.");
+            return;
+        }
+
         if (grayscale) {
             std::vector<unsigned char> png_bytes;
             int region_count = 0;
             try {
                 if (binary) {
                     cv::Mat mask;
-                    if (automatic) {
+                    if (buildings) {
+                        // Catalog runs model jobs on its single background worker.
+                        static auto model = cv::dnn::readNetFromONNX(REMOTE_BUILDING_MODEL);
+                        model.setInput(cv::dnn::blobFromImage(image, 1.0 / 255, {512, 512}, {}, true));
+                        const auto scores = model.forward();
+                        if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] != 2 ||
+                            scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F) {
+                            response.status = 500;
+                            response.set_header("X-Task-Error", "Unexpected building model output shape.");
+                            return;
+                        }
+                        const cv::Mat background(512, 512, CV_32F,
+                            const_cast<float*>(scores.ptr<float>(0, 0)));
+                        const cv::Mat foreground(512, 512, CV_32F,
+                            const_cast<float*>(scores.ptr<float>(0, 1)));
+                        cv::compare(foreground, background, mask, cv::CMP_GT);
+                    } else if (automatic) {
                         threshold = static_cast<int>(
                             cv::threshold(image, mask, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU));
                     } else {
@@ -138,7 +232,7 @@ void register_routes(httplib::Server& server) {
                 if (cv::imencode(".png", image, png_bytes)) {
                     if (binary) {
                         response.set_header("X-Region-Count", std::to_string(region_count));
-                        response.set_header("X-Threshold", std::to_string(threshold));
+                        if (!buildings) { response.set_header("X-Threshold", std::to_string(threshold)); }
                         response.set_header("X-White-Pixels", std::to_string(cv::countNonZero(image)));
                         response.set_header("X-Total-Pixels", std::to_string(image.total()));
                     }
@@ -150,6 +244,9 @@ void register_routes(httplib::Server& server) {
                 // Return an HTTP error if the PNG encoder rejects this image.
             }
             response.status = 500;
+            if (buildings) {
+                response.set_header("X-Task-Error", "Check that the Panoptes ONNX model is in the models folder.");
+            }
             response.set_content(R"({"error":"Unable to process this image."})", "application/json");
             return;
         }
@@ -163,5 +260,6 @@ void register_routes(httplib::Server& server) {
     server.Post("/api/images/grayscale", handle_image);
     server.Post("/api/images/edges", handle_image);
     server.Post("/api/images/histogram", handle_image);
+    server.Post("/api/images/land-cover", handle_image);
     server.Post("/api/images/threshold", handle_image);
 }

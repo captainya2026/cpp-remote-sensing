@@ -11,13 +11,14 @@
   <div class="shell">
     <p class="app-name">遥感影像处理平台</p>
     <nav class="app-nav" aria-label="主导航">
-      <a href="/" aria-current="page">单图处理</a>
-      <a href="/catalog.html">影像目录与任务</a>
+      <a href="/scenes.html">地表调查</a>
+      <a href="/" aria-current="page">影像工具</a>
+      <a href="/catalog.html">建筑调查与影像库</a>
     </nav>
   </div>
 </header>
   <main>
-    <h1>单图处理</h1>
+    <h1>影像工具</h1>
     <div class="workspace">
     <section class="panel">
     <h2>处理设置</h2>
@@ -29,6 +30,9 @@
         <optgroup label="了解影像">
           <option value="size">读取尺寸</option>
           <option value="histogram">灰度直方图</option>
+        </optgroup>
+        <optgroup label="模型分析">
+          <option value="land-cover">卫星图块分类（EuroSAT）</option>
         </optgroup>
         <optgroup label="预处理">
           <option value="grayscale">灰度转换</option>
@@ -70,6 +74,10 @@
           <a id="download" download="grayscale.png">下载结果 PNG</a>
         </figure>
       </div>
+      <section id="classification" class="subsection" hidden>
+        <h3>图块类别前三名</h3>
+        <ol id="classification-results"></ol>
+      </section>
       <figure id="histogram" class="subsection" hidden>
         <figcaption>灰度直方图</figcaption>
         <canvas id="histogram-chart" width="512" height="180" role="img" aria-label="从黑色到白色的像素数分布"></canvas>
@@ -120,6 +128,7 @@
     const histogram = document.querySelector('#histogram');
     const methods = {
       size: '查看影像的宽度和高度。',
+      'land-cover': '识别 64 × 64 Sentinel-2 RGB 图块的主要场景类别。',
       histogram: '统计 0 至 255 各灰度值的像素数量，可用来选阈值。',
       grayscale: '将彩色影像转换为灰度图。',
       edges: '先降噪，再用 Canny 检测边缘。',
@@ -189,6 +198,7 @@
       download.removeAttribute('href');
       result.hidden = true;
       histogram.hidden = true;
+      document.querySelector('#classification').hidden = true;
     }
 
     upload.elements.image.addEventListener('change', () => {
@@ -230,6 +240,8 @@
         endpoint += '/edges';
       } else if (selected === 'histogram') {
         endpoint += '/histogram';
+      } else if (selected === 'land-cover') {
+        endpoint += '/land-cover';
       } else if (binary) {
         const settings = new URLSearchParams({
           threshold: automatic ? 'auto' : selectedThreshold,
@@ -253,6 +265,12 @@
           body: form,
         });
         if (!response.ok) {
+          if (selected === 'land-cover' && response.status === 422) {
+            throw new Error('请选择有效的 64 × 64 Sentinel-2 RGB 图块。');
+          }
+          if (selected === 'land-cover' && response.status === 503) {
+            throw new Error('分类模型暂不可用，请检查本地 models 文件夹。');
+          }
           const messages = {
             400: '请检查所选影像和处理参数。',
             413: '文件超过 10 MB。',
@@ -286,6 +304,23 @@
           return;
         }
         const image = await response.json();
+        if (selected === 'land-cover') {
+          const labels = {
+            Forest: '森林', River: '河流', Highway: '公路', AnnualCrop: '一年生作物',
+            SeaLake: '海洋或湖泊', HerbaceousVegetation: '草本植被', Industrial: '工业区',
+            Residential: '住宅区', PermanentCrop: '多年生作物', Pasture: '牧场'
+          };
+          const list = document.querySelector('#classification-results');
+          list.replaceChildren();
+          for (const item of image.predictions) {
+            const row = document.createElement('li');
+            row.textContent = labels[item.label] + ' · ' + (100 * item.probability).toFixed(1) + '%';
+            list.append(row);
+          }
+          document.querySelector('#classification').hidden = false;
+          imageStatus.textContent = '图块分类完成';
+          return;
+        }
         if (selected === 'histogram') {
           const peak = drawHistogram(image.bins);
           imageStatus.textContent = '最常见灰度 ' + peak + '（' + image.bins[peak] + ' 像素）';

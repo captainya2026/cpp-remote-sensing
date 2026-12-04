@@ -9,6 +9,8 @@ add_executable(remote_backend
 target_compile_features(remote_backend PRIVATE cxx_std_17)
 target_compile_definitions(remote_backend PRIVATE
     REMOTE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    REMOTE_EUROSAT_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/models/eurosat-resnet50-opencv.onnx"
+    REMOTE_BUILDING_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/models/panoptes-buildings-v1.onnx"
     REMOTE_WEB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/web"
 )
 set_target_properties(remote_backend PROPERTIES CXX_EXTENSIONS OFF)
@@ -22,11 +24,11 @@ endif()
 
 # Use the local Windows installation as a hint. Other machines can set OpenCV_DIR.
 if(WIN32)
-    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc HINTS "C:/opencv/build")
+    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc dnn HINTS "C:/opencv/build")
 else()
-    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc)
+    find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc dnn)
 endif()
-target_link_libraries(remote_backend PRIVATE opencv_core opencv_imgcodecs opencv_imgproc)
+target_link_libraries(remote_backend PRIVATE opencv_core opencv_imgcodecs opencv_imgproc opencv_dnn)
 
 if(WIN32 AND TARGET opencv_world)
     add_custom_command(TARGET remote_backend POST_BUILD

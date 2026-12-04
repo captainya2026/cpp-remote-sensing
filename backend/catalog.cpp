@@ -301,7 +301,7 @@ public:
             ? request.get_param_value("threshold") : "auto";
         const auto min_region = bounded_integer(
             request.has_param("min_region") ? request.get_param_value("min_region") : "8", 1, 1000000);
-        if (!min_region || (requested != "auto" && !bounded_integer(requested, 0, 255))) {
+        if (!min_region || (requested != "auto" && requested != "buildings" && !bounded_integer(requested, 0, 255))) {
             json(response, R"({"error":"Threshold must be 0 to 255 or auto. Minimum region size must be 1 to 1000000."})", 400);
             return;
         }
@@ -389,7 +389,8 @@ private:
                 update.step();
             }
             lock.unlock();
-            request.path = "/api/images/threshold";
+            request.path = request.get_param_value("threshold") == "buildings"
+                ? "/api/images/buildings" : "/api/images/threshold";
             request.set_header("Content-Type", "multipart/form-data");
             Response output;
             try {
@@ -410,7 +411,8 @@ private:
                 save.step();
             } else {
                 Statement save(storage.db, "UPDATE tasks SET state='failed',error=? WHERE id=?");
-                save.bind(1, std::string("Image segmentation failed."));
+                const auto reason = output.get_header_value("X-Task-Error");
+                save.bind(1, reason.empty() ? "Image segmentation failed." : reason);
                 save.bind(2, task_id);
                 save.step();
             }
@@ -460,4 +462,3 @@ void register_catalog_routes(httplib::Server& server, httplib::Server::Handler a
         catalog->get_png(request_id(req), true, res);
     });
 }
-
