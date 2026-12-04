@@ -59,3 +59,4 @@ select { width: 100%; padding: .48rem; border: 1px solid var(--line); border-rad
 #operation-help { margin: 0; }
 #histogram-chart { display: block; width: 100%; height: auto; background: #edf4f0; border-bottom: 1px solid var(--line); }
 .chart-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .9rem; }
+button.danger { color: #9b302d; border-color: #b04743; } dialog { width: min(28rem, 92vw); border: 1px solid var(--line); border-radius: .65rem; padding: 1.25rem; } dialog::backdrop { background: #172e2866; }

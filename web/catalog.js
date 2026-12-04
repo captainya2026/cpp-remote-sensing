@@ -7,6 +7,47 @@ const base = select('base');
 const overlay = select('overlay');
 const opacity = select('opacity');
 const analyze = select('analyze');
+const taskForm = select('task-form');
+const taskMethod = select('task-method');
+const taskThreshold = select('task-threshold');
+const taskMinRegion = select('task-min-region');
+const taskFilter = select('task-filter');
+const exportTasks = select('export-tasks');
+let taskList = [];
+
+taskMethod.addEventListener('change', () => {
+  const manual = taskMethod.value === 'manual';
+  select('task-threshold-label').hidden = !manual;
+  taskThreshold.disabled = !manual;
+});
+
+function taskMethodName(task) {
+  return task.requested_threshold === 'auto' ? 'Otsu' : '手动';
+}
+
+function csvField(value) {
+  let text = String(value);
+  if (/^\s*[=+@\-\t\r\n]/.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+
+exportTasks.addEventListener('click', () => {
+  const columns = ['任务编号', '影像编号', '影像名称', '时间（UTC）', '算法',
+    '实际阈值', '最小区域像素', '连通区域数', '前景像素', '总像素', '前景占比（%）'];
+  const rows = taskList.filter((task) => task.state === 'completed').map((task) => [
+    task.task_id, task.image_id, task.name, task.created, taskMethodName(task), task.threshold,
+    task.min_region, task.regions, task.white, task.total, (100 * task.white / task.total).toFixed(2),
+  ]);
+  const csv = [columns, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'catalog-task-results.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 const download = select('result-download');
 const labels = { queued: '排队', running: '运行中', completed: '完成', failed: '失败' };
 
@@ -51,7 +92,7 @@ function showImage(image) {
   evaluationStatus.textContent = '';
   select('layer-control').hidden = true;
   layerToggle.checked = true;
-  select('viewer-title').textContent = image.name + '（影像 #' + image.image_id + '）';
+  select('viewer-title').textContent = image.name;
   select('metrics').textContent = '';
   base.src = image.preview_url || '/api/catalog/' + image.image_id + '/preview';
   overlay.hidden = true;
@@ -99,7 +140,8 @@ async function showResult(task) {
   download.download = 'task-' + task.task_id + '-mask.png';
   download.hidden = false;
   const percentage = (100 * task.white / task.total).toFixed(1);
-  select('metrics').textContent = '任务 #' + task.task_id + ' · 阈值 ' + task.threshold
+  select('metrics').textContent = '任务 #' + task.task_id + ' · ' + taskMethodName(task) + '阈值 ' + task.threshold
+    + ' · 最小区域 ' + task.min_region + ' 像素'
     + ' · ' + task.regions + ' 个连通区域 · 像素占比 ' + percentage + '%';
 }
 
@@ -172,15 +214,70 @@ opacity.addEventListener('input', () => {
   overlay.style.opacity = opacity.value / 100;
 });
 
+async function deleteImage(image) {
+  if (!window.confirm('删除「' + image.name + '」及其关联任务和结果？此操作无法撤销。')) return;
+  await request('/api/catalog/' + image.image_id, { method: 'DELETE' });
+  if (currentImage?.image_id === image.image_id) {
+    ++selection;
+    currentImage = undefined;
+    prediction = undefined;
+    viewer.hidden = true;
+    base.removeAttribute('src');
+  }
+  notice.textContent = '已删除「' + image.name + '」及其关联任务。';
+  await Promise.all([loadImages(), loadTasks()]);
+}
+
+function editImage(image) {
+  const editor = select('edit-image');
+  const form = select('edit-image-form');
+  form.dataset.imageId = image.image_id;
+  form.elements.namedItem('name').value = image.name;
+  form.elements.area.value = image.area;
+  form.elements.date.value = image.date;
+  editor.showModal();
+}
+
+select('edit-cancel').addEventListener('click', () => select('edit-image').close());
+select('edit-image-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  event.submitter.disabled = true;
+  try {
+    const formData = new FormData(form);
+    await request('/api/catalog/' + form.dataset.imageId, { method: 'PATCH', body: formData });
+    select('edit-image').close();
+    if (currentImage?.image_id === Number(form.dataset.imageId)) {
+      currentImage.name = formData.get('name');
+      select('viewer-title').textContent = currentImage.name;
+    }
+    notice.textContent = '已更新影像信息。';
+    await Promise.all([loadImages(), loadTasks()]);
+  } catch (error) {
+    select('edit-status').textContent = '保存失败：' + error.message;
+  } finally {
+    event.submitter.disabled = false;
+  }
+});
+select('edit-image').addEventListener('close', () => { select('edit-status').textContent = ''; });
+
 async function loadImages() {
   const images = await request('/api/catalog?' + new URLSearchParams(new FormData(filter)));
   select('images').replaceChildren();
   select('empty-images').hidden = images.length > 0;
-  for (const image of images) {
+  for (const [index, image] of images.entries()) {
     const row = document.createElement('li');
-    row.textContent = '#' + image.image_id + ' ' + image.name
+    row.textContent = (index + 1) + '. ' + image.name
       + (image.area ? ' · ' + image.area : '') + (image.date ? ' · ' + image.date : '');
-    row.append(actionButton('查看影像', '查看影像 ' + image.name, async () => showImage(image)));
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.append(
+      actionButton('查看影像', '查看影像 ' + image.name, async () => showImage(image)),
+      actionButton('编辑', '编辑影像 ' + image.name, async () => editImage(image)),
+      actionButton('删除', '删除影像 ' + image.name, () => deleteImage(image))
+    );
+    actions.lastElementChild.className = 'secondary danger';
+    row.append(actions);
     select('images').append(row);
   }
   return images;
@@ -194,21 +291,32 @@ async function loadTasks() {
     const snapshot = JSON.stringify(tasks);
     if (snapshot === taskSnapshot) return;
     taskSnapshot = snapshot;
-    select('tasks').replaceChildren();
-    select('empty-tasks').hidden = tasks.length > 0;
-    for (const task of tasks) {
-      const row = document.createElement('li');
-      row.textContent = '#' + task.task_id + ' · 影像 #' + task.image_id + ' ' + task.name
-        + ' · Otsu · ' + labels[task.state] + (task.error ? ' · ' + task.error : '');
-      if (task.result_url) {
-        row.append(actionButton('打开结果', '打开任务 ' + task.task_id + ' 的结果', () => showResult(task)));
-      }
-      select('tasks').append(row);
-    }
+    taskList = tasks;
+    renderTasks();
   } finally {
     loadingTasks = false;
   }
 }
+
+function renderTasks() {
+  const visibleTasks = taskList.filter((task) => !taskFilter.value || task.state === taskFilter.value);
+  select('tasks').replaceChildren();
+  select('empty-tasks').hidden = visibleTasks.length > 0;
+  exportTasks.hidden = !taskList.some((task) => task.state === 'completed');
+  for (const task of visibleTasks) {
+    const row = document.createElement('li');
+    const summary = document.createElement('span');
+    summary.textContent = '#' + task.task_id + ' · ' + task.name
+      + ' · ' + taskMethodName(task) + ' · ' + labels[task.state] + (task.error ? ' · ' + task.error : '');
+    row.append(summary);
+    if (task.result_url) {
+      row.append(actionButton('打开结果', '打开任务 ' + task.task_id + ' 的结果', () => showResult(task)));
+    }
+    select('tasks').append(row);
+  }
+}
+
+taskFilter.addEventListener('change', renderTasks);
 
 register.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -220,7 +328,7 @@ register.addEventListener('submit', async (event) => {
   event.submitter.disabled = true;
   try {
     const image = await request('/api/catalog', { method: 'POST', body: form });
-    notice.textContent = '已登记影像 #' + image.image_id;
+    notice.textContent = '已登记影像。';
     register.reset();
     filter.reset();
     const images = await loadImages();
@@ -238,11 +346,18 @@ filter.addEventListener('submit', (event) => {
   loadImages().catch(showError);
 });
 
-analyze.addEventListener('click', async () => {
+taskForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
   if (!currentImage || analyze.disabled) return;
   analyze.disabled = true;
   try {
-    const task = await request('/api/catalog/' + currentImage.image_id + '/tasks', { method: 'POST' });
+    const settings = new URLSearchParams({
+      threshold: taskMethod.value === 'auto' ? 'auto' : taskThreshold.value,
+      min_region: taskMinRegion.value,
+    });
+    const task = await request('/api/catalog/' + currentImage.image_id + '/tasks?' + settings, { method: 'POST' });
+    taskFilter.value = '';
+    renderTasks();
     notice.textContent = '已提交任务 #' + task.task_id;
     await loadTasks();
   } catch (error) {

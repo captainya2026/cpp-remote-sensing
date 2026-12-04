@@ -1,16 +1,19 @@
 {
-    "configurations": [
-        {
-            "name": "Windows x64",
-            "includePath": [
-                "${workspaceFolder}/third_party/cpp-httplib"
-            ],
-            "defines": [
-                "REMOTE_WEB_DIR=\"${workspaceFolder}/web\""
-            ],
-            "cppStandard": "c++17",
-            "intelliSenseMode": "windows-msvc-x64"
-        }
-    ],
-    "version": 4
+  "configurations": [
+    {
+      "name": "Windows x64",
+      "includePath": [
+        "${workspaceFolder}/third_party/cpp-httplib",
+        "C:/opencv/build/include",
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um"
+      ],
+      "defines": [
+        "REMOTE_WEB_DIR=\"${workspaceFolder}/web\""
+      ],
+      "cppStandard": "c++17",
+      "intelliSenseMode": "windows-msvc-x64",
+      "windowsSdkVersion": "10.0.26100.0"
+    }
+  ],
+  "version": 4
 }

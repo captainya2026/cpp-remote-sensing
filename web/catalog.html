@@ -43,13 +43,39 @@
   </section>
   <section class="panel">
     <h2>任务列表</h2>
-    <p id="empty-tasks" hidden>还没有分析任务。</p>
+    <div class="controls">
+      <label>任务状态
+        <select id="task-filter">
+          <option value="">全部</option>
+          <option value="queued">排队</option>
+          <option value="running">运行中</option>
+          <option value="completed">完成</option>
+          <option value="failed">失败</option>
+        </select>
+      </label>
+      <button id="export-tasks" class="secondary" type="button" hidden>导出任务统计 CSV</button>
+    </div>
+    <p id="empty-tasks" hidden>没有符合条件的任务。</p>
     <ul class="records" id="tasks"></ul>
   </section>
   <section class="panel" id="viewer" hidden>
     <h2 id="viewer-title"></h2>
     <div class="controls">
-      <button id="analyze" type="button">提交 Otsu 分割任务</button>
+      <form id="task-form">
+        <label>分割方式
+          <select id="task-method">
+            <option value="auto">自动阈值（Otsu）</option>
+            <option value="manual">手动阈值</option>
+          </select>
+        </label>
+        <label id="task-threshold-label" hidden>阈值（0–255）
+          <input id="task-threshold" type="number" min="0" max="255" step="1" value="128" required disabled>
+        </label>
+        <label>最小区域（像素）
+          <input id="task-min-region" type="number" min="1" max="1000000" step="1" value="8" required>
+        </label>
+        <button id="analyze" type="submit">提交分割任务</button>
+      </form>
       <label id="opacity-label" hidden>掩膜不透明度
         <input id="opacity" type="range" min="0" max="100" value="60">
       </label>
@@ -58,7 +84,7 @@
       </label>
       <a id="result-download" hidden download>下载掩膜</a>
     </div>
-    <p id="legend" hidden><span class="swatch"></span> 阈值分割保留区域，小于 8 像素的区域已过滤。</p>
+    <p id="legend" hidden><span class="swatch"></span> 阈值分割保留区域。</p>
     <p id="metrics"></p>
     <div class="raster">
       <img id="base" alt="目录影像">
@@ -76,6 +102,19 @@
     </div>
   </section>
 </main>
+<dialog id="edit-image" aria-labelledby="edit-title">
+  <h2 id="edit-title">编辑影像信息</h2>
+  <form id="edit-image-form" class="stack">
+    <label>影像名称<input name="name" maxlength="80" required></label>
+    <label>样区<input name="area" maxlength="80"></label>
+    <label>采集日期<input name="date" type="date" max="9999-12-31"></label>
+    <p id="edit-status" role="status"></p>
+    <div class="actions">
+      <button type="submit">保存修改</button>
+      <button id="edit-cancel" class="secondary" type="button">取消</button>
+    </div>
+  </form>
+</dialog>
 <script src="/catalog.js" defer></script>
 </body>
 </html>

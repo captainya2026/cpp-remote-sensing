@@ -4,6 +4,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <charconv>
+#include <optional>
 #include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
@@ -110,6 +111,16 @@ private:
     sqlite3_stmt* stmt = nullptr;
 };
 
+std::optional<Id> bounded_integer(std::string_view value, Id min, Id max) {
+    Id number = 0;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, number);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || number < min || number > max) {
+        return std::nullopt;
+    }
+    return number;
+}
+
 class Catalog {
 public:
     explicit Catalog(httplib::Server::Handler handler) : analyze(std::move(handler)) {
@@ -124,6 +135,27 @@ public:
             "threshold INTEGER, white INTEGER, total INTEGER, regions INTEGER,"
             "error TEXT NOT NULL DEFAULT '', result BLOB);"
             "UPDATE tasks SET state='queued' WHERE state='running';");
+        Id schema_version = 0;
+        {
+            Statement version(storage.db, "PRAGMA user_version");
+            if (version.step()) { schema_version = version.number(0); }
+        }
+        if (schema_version == 0) {
+            storage.exec(
+                "BEGIN;"
+                "ALTER TABLE tasks ADD COLUMN requested_threshold TEXT NOT NULL DEFAULT 'auto';"
+                "ALTER TABLE tasks ADD COLUMN min_region INTEGER NOT NULL DEFAULT 8;"
+                "PRAGMA user_version=1;"
+                "COMMIT;");
+        }
+        storage.exec(
+            "CREATE TABLE IF NOT EXISTS catalog_ids(kind TEXT PRIMARY KEY,last_id INTEGER NOT NULL);"
+            "INSERT OR IGNORE INTO catalog_ids SELECT 'image',COALESCE(MAX(id),0) FROM images;"
+            "INSERT OR IGNORE INTO catalog_ids SELECT 'task',COALESCE(MAX(id),0) FROM tasks;"
+            "CREATE TRIGGER IF NOT EXISTS remember_image_id AFTER INSERT ON images BEGIN "
+            "UPDATE catalog_ids SET last_id=MAX(last_id,new.id) WHERE kind='image'; END;"
+            "CREATE TRIGGER IF NOT EXISTS remember_task_id AFTER INSERT ON tasks BEGIN "
+            "UPDATE catalog_ids SET last_id=MAX(last_id,new.id) WHERE kind='task'; END;");
         worker = std::thread([this] { run(); });
     }
 
@@ -171,7 +203,8 @@ public:
         }
 
         std::lock_guard<std::mutex> lock(mutex);
-        Statement sql(storage.db, "INSERT INTO images(name,area,captured,original,preview) VALUES(?,?,?,?,?)");
+        Statement sql(storage.db, "INSERT INTO images(id,name,area,captured,original,preview) "
+            "SELECT last_id+1,?,?,?,?,? FROM catalog_ids WHERE kind='image'");
         sql.bind(1, name);
         sql.bind(2, area);
         sql.bind(3, captured);
@@ -179,6 +212,61 @@ public:
         sql.blob(5, std::string(reinterpret_cast<const char*>(png.data()), png.size()));
         sql.step();
         json(response, "{\"image_id\":" + std::to_string(sqlite3_last_insert_rowid(storage.db)) + "}", 201);
+    }
+
+    void edit_image(Id id, const Request& request, Response& response) {
+        const auto name = request.form.get_field("name");
+        const auto area = request.form.get_field("area");
+        const auto date = request.form.get_field("date");
+        static const std::regex date_format(R"([0-9]{4}-[0-9]{2}-[0-9]{2})");
+        if (name.empty() || name.size() > 240 || area.size() > 240 ||
+            (!date.empty() && !std::regex_match(date, date_format))) {
+            json(response, R"({"error":"Enter a valid name, area and date (YYYY-MM-DD)."})", 400);
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        Statement update(storage.db, "UPDATE images SET name=?,area=?,captured=? WHERE id=?");
+        update.bind(1, name);
+        update.bind(2, area);
+        update.bind(3, date);
+        update.bind(4, id);
+        update.step();
+        if (!sqlite3_changes(storage.db)) {
+            json(response, R"({"error":"Image not found."})", 404);
+            return;
+        }
+        json(response, R"({"updated":true})");
+    }
+
+    void remove_image(Id id, Response& response) {
+        std::lock_guard<std::mutex> lock(mutex);
+        Statement exists(storage.db, "SELECT 1 FROM images WHERE id=?");
+        exists.bind(1, id);
+        if (!exists.step()) {
+            json(response, R"({"error":"Image not found."})", 404);
+            return;
+        }
+        Statement active(storage.db, "SELECT 1 FROM tasks WHERE image_id=? AND state='running'");
+        active.bind(1, id);
+        if (active.step()) {
+            json(response, R"({"error":"Wait for the running task to finish before deleting."})", 409);
+            return;
+        }
+
+        storage.exec("BEGIN IMMEDIATE;");
+        try {
+            Statement tasks(storage.db, "DELETE FROM tasks WHERE image_id=?");
+            tasks.bind(1, id);
+            tasks.step();
+            Statement image(storage.db, "DELETE FROM images WHERE id=?");
+            image.bind(1, id);
+            image.step();
+            storage.exec("COMMIT;");
+        } catch (...) {
+            storage.exec("ROLLBACK;");
+            throw;
+        }
+        json(response, R"({"deleted":true})");
     }
 
     void list_images(const Request& request, Response& response) {
@@ -208,12 +296,23 @@ public:
         json(response, result + ']');
     }
 
-    void add_task(Id image_id, Response& response) {
+    void add_task(Id image_id, const Request& request, Response& response) {
+        const auto requested = request.has_param("threshold")
+            ? request.get_param_value("threshold") : "auto";
+        const auto min_region = bounded_integer(
+            request.has_param("min_region") ? request.get_param_value("min_region") : "8", 1, 1000000);
+        if (!min_region || (requested != "auto" && !bounded_integer(requested, 0, 255))) {
+            json(response, R"({"error":"Threshold must be 0 to 255 or auto. Minimum region size must be 1 to 1000000."})", 400);
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex);
             Statement sql(storage.db,
-                "INSERT INTO tasks(image_id,state) SELECT id,'queued' FROM images WHERE id=?");
-            sql.bind(1, image_id);
+                "INSERT INTO tasks(id,image_id,state,requested_threshold,min_region) "
+                "SELECT (SELECT last_id+1 FROM catalog_ids WHERE kind='task'),id,'queued',?,? FROM images WHERE id=?");
+            sql.bind(1, requested);
+            sql.bind(2, *min_region);
+            sql.bind(3, image_id);
             sql.step();
             if (sqlite3_changes(storage.db) == 0) {
                 json(response, R"({"error":"Image not found."})", 404);
@@ -227,8 +326,8 @@ public:
     void list_tasks(Response& response) {
         std::lock_guard<std::mutex> lock(mutex);
         Statement sql(storage.db,
-            "SELECT t.id,t.image_id,i.name,t.state,t.created,t.threshold,t.white,t.total,t.regions,t.error "
-            "FROM tasks t JOIN images i ON i.id=t.image_id ORDER BY t.id DESC");
+            "SELECT t.id,t.image_id,i.name,t.state,t.created,t.threshold,t.white,t.total,t.regions,t.error,"
+            "t.requested_threshold,t.min_region FROM tasks t JOIN images i ON i.id=t.image_id ORDER BY t.id DESC");
         std::string result = "[";
         while (sql.step()) {
             if (result.size() > 1) { result += ','; }
@@ -237,6 +336,8 @@ public:
             result += "{\"task_id\":" + id + ",\"image_id\":" + std::to_string(sql.number(1)) +
                 ",\"name\":" + json_string(sql.text(2)) + ",\"state\":" + json_string(state) +
                 ",\"created\":" + json_string(sql.text(4)) + ",\"error\":" + json_string(sql.text(9));
+            result += ",\"requested_threshold\":" + json_string(sql.text(10)) +
+                ",\"min_region\":" + std::to_string(sql.number(11));
             if (state == "completed") {
                 result += ",\"threshold\":" + std::to_string(sql.number(5)) +
                     ",\"white\":" + std::to_string(sql.number(6)) +
@@ -269,12 +370,14 @@ private:
             Id task_id = 0;
             Request request;
             {
-                Statement sql(storage.db, "SELECT id,image_id FROM tasks WHERE state='queued' ORDER BY id LIMIT 1");
+                Statement sql(storage.db, "SELECT id,image_id,requested_threshold,min_region FROM tasks WHERE state='queued' ORDER BY id LIMIT 1");
                 if (!sql.step()) {
                     pending.wait(lock);
                     continue;
                 }
                 task_id = sql.number(0);
+                request.params.emplace("threshold", sql.text(2));
+                request.params.emplace("min_region", std::to_string(sql.number(3)));
                 Statement original(storage.db, "SELECT original FROM images WHERE id=?");
                 original.bind(1, sql.number(1));
                 original.step();
@@ -288,8 +391,6 @@ private:
             lock.unlock();
             request.path = "/api/images/threshold";
             request.set_header("Content-Type", "multipart/form-data");
-            request.params.emplace("threshold", "auto");
-            request.params.emplace("min_region", "8");
             Response output;
             try {
                 analyze(request, output);
@@ -340,11 +441,17 @@ void register_catalog_routes(httplib::Server& server, httplib::Server::Handler a
     server.Get("/api/catalog", [catalog](const Request& req, Response& res) {
         catalog->list_images(req, res);
     });
+    server.Patch(R"(/api/catalog/([0-9]+))", [catalog](const Request& req, Response& res) {
+        catalog->edit_image(request_id(req), req, res);
+    });
+    server.Delete(R"(/api/catalog/([0-9]+))", [catalog](const Request& req, Response& res) {
+        catalog->remove_image(request_id(req), res);
+    });
     server.Get(R"(/api/catalog/([0-9]+)/preview)", [catalog](const Request& req, Response& res) {
         catalog->get_png(request_id(req), false, res);
     });
     server.Post(R"(/api/catalog/([0-9]+)/tasks)", [catalog](const Request& req, Response& res) {
-        catalog->add_task(request_id(req), res);
+        catalog->add_task(request_id(req), req, res);
     });
     server.Get("/api/tasks", [catalog](const Request&, Response& res) {
         catalog->list_tasks(res);
@@ -353,3 +460,4 @@ void register_catalog_routes(httplib::Server& server, httplib::Server::Handler a
         catalog->get_png(request_id(req), true, res);
     });
 }
+
