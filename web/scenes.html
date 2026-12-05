@@ -7,17 +7,8 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header class="app-header">
-  <div class="shell">
-    <p class="app-name">遥感影像处理平台</p>
-    <nav class="app-nav" aria-label="主导航">
-      <a href="/scenes.html" aria-current="page">地表调查</a>
-      <a href="/">影像工具</a>
-      <a href="/catalog.html">建筑调查与影像库</a>
-    </nav>
-  </div>
-</header>
+<aside class="rail"><a class="brand" href="/index.html">遥感空间决策平台</a><nav aria-label="分级目录"><details><summary>监测总览</summary><div><a href="/index-overview.html">调查入口</a><a href="/index-activity.html">工作动态</a></div></details><details><summary>数据与样区</summary><div><a href="/assets-images.html">影像资产</a><a href="/assets-areas.html">空间数据</a><a href="/assets-pairs.html">时相与标注</a></div></details><details open><summary>专题工作台</summary><div><a href="/workbench-buildings.html">建筑与保护区核查</a><a href="/workbench-ecology.html">农业与生态调查</a><a href="/workbench-roads.html">道路与应急分析</a><a href="/workbench-quality.html">影像处理与质检</a></div></details><details><summary>任务与成果</summary><div><a href="/tasks-queue.html">任务运行</a><a href="/tasks-results.html">成果交付</a></div></details></nav></aside>
 <main><h1>地表调查</h1><p>按主要地表类别整理卫星图块，筛选需要优先复核的样本。</p>
 <section class="panel"><h2>选择调查样本</h2><form id="batch"><label>64 × 64 Sentinel-2 RGB 图块，可多选 PNG 或 JPEG<input type="file" id="files" multiple required accept="image/png,image/jpeg"></label><button>开始分类</button></form></section>
 <section class="panel"><h2>样本分布</h2><p id="progress" role="status"></p><p id="distribution"></p><small>每张图块按首选类别计一次。混合地物会影响结果，样本比例不能直接换算为区域面积。</small></section>
-<section class="panel"><h2>分类结果与复核</h2><label><span><input type="checkbox" id="review"> 只看待复核和失败样本</span></label><p>前两项模型得分相差不足 20 个百分点时标为待复核。高分样本也可抽查。</p><div class="scroll"><table><thead><tr><th>文件</th><th>首选类别</th><th>次选类别</th><th>分差</th><th>复核提示</th></tr></thead><tbody id="rows"></tbody></table></div></section></main><script src="/scenes.js"></script></body></html>
+<section class="panel"><h2>分类结果与复核</h2><label><span><input type="checkbox" id="review"> 只看待复核和失败样本</span></label><p>前两项模型得分相差不足 20 个百分点时标为待复核。高分样本也可抽查。</p><div class="scroll"><table><thead><tr><th>文件</th><th>首选类别</th><th>次选类别</th><th>分差</th><th>复核提示</th></tr></thead><tbody id="rows"></tbody></table></div></section></main><script src="/records.js"></script><script src="/scenes.js"></script></body></html>

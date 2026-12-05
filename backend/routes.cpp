@@ -89,6 +89,49 @@ void register_routes(httplib::Server& server) {
             return;
         }
 
+        if (request.path == "/api/images/flair") {
+            if (image.size() != cv::Size(512, 512)) {
+                response.status = 422;
+                response.set_content("Expected a 512 x 512 RGB orthophoto.", "text/plain");
+                return;
+            }
+            try {
+                cv::Mat input = cv::dnn::blobFromImage(image, 1, image.size(),
+                    cv::Scalar(105.08, 110.87, 101.82), true);
+                const float deviation[] = {52.17f, 45.38f, 44.00f};
+                for (int c = 0; c < 3; ++c) {
+                    cv::Mat plane(image.size(), CV_32F, input.ptr<float>(0, c));
+                    plane /= deviation[c];
+                }
+                cv::Mat scores;
+                {
+                    static std::mutex mutex;
+                    std::lock_guard<std::mutex> lock(mutex);
+                    static auto net = cv::dnn::readNetFromONNX(REMOTE_FLAIR_MODEL);
+                    net.setInput(input);
+                    scores = net.forward().clone();
+                }
+                if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] < 12 ||
+                    scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F)
+                    throw std::runtime_error("Unexpected FLAIR output.");
+                cv::Mat classes(image.size(), CV_8U, cv::Scalar(0));
+                cv::Mat best(image.size(), CV_32F, scores.ptr<float>(0, 0));
+                for (int c = 1; c < 12; ++c) {
+                    cv::Mat plane(image.size(), CV_32F, scores.ptr<float>(0, c));
+                    cv::Mat higher = plane > best;
+                    classes.setTo(c, higher);
+                    plane.copyTo(best, higher);
+                }
+                std::vector<uchar> png;
+                cv::imencode(".png", classes, png);
+                response.set_content(reinterpret_cast<const char*>(png.data()), png.size(), "image/png");
+            } catch (const std::exception& error) {
+                std::cerr << "FLAIR: " << error.what() << std::endl;
+                response.status = 503;
+                response.set_content("FLAIR model unavailable.", "text/plain");
+            }
+            return;
+        }
         if (land_cover) {
             if (image.size() != cv::Size(64, 64)) {
                 response.status = 422;
@@ -260,6 +303,7 @@ void register_routes(httplib::Server& server) {
     server.Post("/api/images/grayscale", handle_image);
     server.Post("/api/images/edges", handle_image);
     server.Post("/api/images/histogram", handle_image);
+    server.Post("/api/images/flair", handle_image);
     server.Post("/api/images/land-cover", handle_image);
     server.Post("/api/images/threshold", handle_image);
 }

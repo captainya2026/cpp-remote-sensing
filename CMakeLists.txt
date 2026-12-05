@@ -10,6 +10,7 @@ target_compile_features(remote_backend PRIVATE cxx_std_17)
 target_compile_definitions(remote_backend PRIVATE
     REMOTE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     REMOTE_EUROSAT_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/models/eurosat-resnet50-opencv.onnx"
+    REMOTE_FLAIR_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/models/flair_12cl_resnet34_unet.onnx"
     REMOTE_BUILDING_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/models/panoptes-buildings-v1.onnx"
     REMOTE_WEB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/web"
 )
