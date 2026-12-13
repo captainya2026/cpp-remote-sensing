@@ -2,6 +2,8 @@
 #include "catalog.hpp"
 #include <httplib.h>
 #include <array>
+#include <chrono>
+#include <thread>
 #include <charconv>
 #include <opencv2/dnn.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -12,6 +14,25 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+// Overlap adjacent tiles by using a context margin, and retain each central region once.
+template<class Predict>
+cv::Mat tiled_classes(const cv::Mat& image, Predict predict) {
+    constexpr int tile = 512;
+    constexpr int margin = 32;
+    constexpr int stride = tile - 2 * margin;
+    if (image.size() == cv::Size(tile,tile)) return predict(image);
+    cv::Mat padded, result(image.size(), CV_8U);
+    cv::copyMakeBorder(image, padded, margin, tile, margin, tile, cv::BORDER_REPLICATE);
+    for (int y=0; y<image.rows; y+=stride) {
+        for (int x=0; x<image.cols; x+=stride) {
+            cv::Rect dest(x,y,std::min(stride,image.cols-x),std::min(stride,image.rows-y));
+            auto classes = predict(padded(cv::Rect(x,y,tile,tile)));
+            classes(cv::Rect(margin,margin,dest.width,dest.height)).copyTo(result(dest));
+        }
+    }
+    return result;
+}
 
 void register_routes(httplib::Server& server) {
     server.Get("/api/health", [](const httplib::Request&, httplib::Response& response) {
@@ -32,14 +53,6 @@ void register_routes(httplib::Server& server) {
         if (file.content.size() > max_image_bytes) {
             response.status = 413;
             response.set_content(R"({"error":"Image exceeds 10 MB."})", "application/json");
-            return;
-        }
-
-        const bool png = file.content.compare(0, 8, "\x89PNG\r\n\x1a\n", 8) == 0;
-        const bool jpeg = file.content.compare(0, 3, "\xff\xd8\xff", 3) == 0;
-        if (!png && !jpeg) {
-            response.status = 415;
-            response.set_content(R"({"error":"Only PNG and JPEG images are supported."})", "application/json");
             return;
         }
 
@@ -89,18 +102,47 @@ void register_routes(httplib::Server& server) {
             return;
         }
 
-        if (request.path == "/api/images/flair") {
-            if (image.size() != cv::Size(512, 512)) {
-                response.status = 422;
-                response.set_content("Expected a 512 x 512 RGB orthophoto.", "text/plain");
-                return;
-            }
+        if (request.path == "/api/images/exg-benchmark") {
+            using Clock = std::chrono::steady_clock;
+            cv::Mat serial(image.size(),CV_16S),parallel(image.size(),CV_16S);
+            auto calculate = [&](cv::Mat& out, int first, int end) {
+                for(int y=first;y<end;++y) {
+                    const auto* row=image.ptr<cv::Vec3b>(y);
+                    auto* target=out.ptr<short>(y);
+                    for(int x=0;x<image.cols;++x)
+                        target[x]=2*row[x][1]-row[x][0]-row[x][2];
+                }
+            };
+            auto start=Clock::now();
+            calculate(serial,0,image.rows);
+            auto split=Clock::now();
+            unsigned count=std::min(4,image.rows);
+            std::vector<std::thread> workers;
             try {
-                cv::Mat input = cv::dnn::blobFromImage(image, 1, image.size(),
+                for(unsigned i=0;i<count;++i)
+                    workers.emplace_back(calculate,std::ref(parallel),int(i*image.rows/count),int((i+1)*image.rows/count));
+            } catch (...) {
+                for(auto& w:workers) w.join();
+                throw;
+            }
+            for(auto& w:workers) w.join();
+            auto end=Clock::now();
+            auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
+            std::string body="{\"serial_ms\":"+std::to_string(ms(split-start))+
+                ",\"parallel_ms\":"+std::to_string(ms(end-split))+
+                ",\"threads\":"+std::to_string(count)+",\"identical\":"+
+                (cv::countNonZero(serial!=parallel)==0?"true":"false")+"}";
+            response.set_content(body,"application/json");
+            return;
+        }
+        if (request.path == "/api/images/flair") {
+            try {
+                auto result = tiled_classes(image, [&](const cv::Mat& tile) {
+                cv::Mat input = cv::dnn::blobFromImage(tile, 1, tile.size(),
                     cv::Scalar(105.08, 110.87, 101.82), true);
                 const float deviation[] = {52.17f, 45.38f, 44.00f};
                 for (int c = 0; c < 3; ++c) {
-                    cv::Mat plane(image.size(), CV_32F, input.ptr<float>(0, c));
+                    cv::Mat plane(tile.size(), CV_32F, input.ptr<float>(0, c));
                     plane /= deviation[c];
                 }
                 cv::Mat scores;
@@ -114,16 +156,18 @@ void register_routes(httplib::Server& server) {
                 if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] < 12 ||
                     scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F)
                     throw std::runtime_error("Unexpected FLAIR output.");
-                cv::Mat classes(image.size(), CV_8U, cv::Scalar(0));
-                cv::Mat best(image.size(), CV_32F, scores.ptr<float>(0, 0));
+                cv::Mat classes(tile.size(), CV_8U, cv::Scalar(0));
+                cv::Mat best(tile.size(), CV_32F, scores.ptr<float>(0, 0));
                 for (int c = 1; c < 12; ++c) {
-                    cv::Mat plane(image.size(), CV_32F, scores.ptr<float>(0, c));
+                    cv::Mat plane(tile.size(), CV_32F, scores.ptr<float>(0, c));
                     cv::Mat higher = plane > best;
                     classes.setTo(c, higher);
                     plane.copyTo(best, higher);
                 }
+                return classes;
+                });
                 std::vector<uchar> png;
-                cv::imencode(".png", classes, png);
+                cv::imencode(".png", result, png);
                 response.set_content(reinterpret_cast<const char*>(png.data()), png.size(), "image/png");
             } catch (const std::exception& error) {
                 std::cerr << "FLAIR: " << error.what() << std::endl;
@@ -214,12 +258,6 @@ void register_routes(httplib::Server& server) {
             return;
         }
 
-        if (buildings && image.size() != cv::Size(512, 512)) {
-            response.status = 422;
-            response.set_header("X-Task-Error", "The building model requires a 512 x 512 image.");
-            return;
-        }
-
         if (grayscale) {
             std::vector<unsigned char> png_bytes;
             int region_count = 0;
@@ -229,19 +267,21 @@ void register_routes(httplib::Server& server) {
                     if (buildings) {
                         // Catalog runs model jobs on its single background worker.
                         static auto model = cv::dnn::readNetFromONNX(REMOTE_BUILDING_MODEL);
-                        model.setInput(cv::dnn::blobFromImage(image, 1.0 / 255, {512, 512}, {}, true));
+                        mask = tiled_classes(image, [&](const cv::Mat& tile) {
+                        model.setInput(cv::dnn::blobFromImage(tile, 1.0 / 255, {512, 512}, {}, true));
                         const auto scores = model.forward();
                         if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] != 2 ||
                             scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F) {
-                            response.status = 500;
-                            response.set_header("X-Task-Error", "Unexpected building model output shape.");
-                            return;
+                            throw std::runtime_error("Unexpected building model output shape.");
                         }
                         const cv::Mat background(512, 512, CV_32F,
                             const_cast<float*>(scores.ptr<float>(0, 0)));
                         const cv::Mat foreground(512, 512, CV_32F,
                             const_cast<float*>(scores.ptr<float>(0, 1)));
-                        cv::compare(foreground, background, mask, cv::CMP_GT);
+                        cv::Mat classes;
+                        cv::compare(foreground, background, classes, cv::CMP_GT);
+                        return classes;
+                        });
                     } else if (automatic) {
                         threshold = static_cast<int>(
                             cv::threshold(image, mask, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU));
@@ -303,6 +343,7 @@ void register_routes(httplib::Server& server) {
     server.Post("/api/images/grayscale", handle_image);
     server.Post("/api/images/edges", handle_image);
     server.Post("/api/images/histogram", handle_image);
+    server.Post("/api/images/exg-benchmark", handle_image);
     server.Post("/api/images/flair", handle_image);
     server.Post("/api/images/land-cover", handle_image);
     server.Post("/api/images/threshold", handle_image);

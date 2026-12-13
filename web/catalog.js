@@ -341,22 +341,29 @@ taskFilter.addEventListener('change', renderTasks);
 register.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = new FormData(register);
-  if (form.get('image').size > 10 * 1024 * 1024) {
-    showError(new Error('文件超过 10 MB。'));
-    return;
-  }
+  const files = form.getAll('image');
+  const errors = [];
+  let uploaded = 0;
+  let last;
   event.submitter.disabled = true;
   try {
-    const image = await request('/api/catalog', { method: 'POST', body: form });
-    notice.textContent = '已登记影像。';
+    for (const file of files) {
+      const entry = new FormData(register);
+      entry.set('image',file);
+      entry.set('name',files.length===1 && form.get('name') ? form.get('name') : file.name);
+      try {
+        if(file.size>10*1024*1024) throw Error('超过 10 MB');
+        last=await request('/api/catalog',{method:'POST',body:entry});
+        uploaded++;
+      } catch(error){errors.push(file.name+' · '+error.message);}
+    }
     register.reset();
     filter.reset();
-    const images = await loadImages();
-    const registered = images.find((entry) => entry.image_id === image.image_id);
-    if (registered) showImage(registered);
-  } catch (error) {
-    showError(error);
-  } finally {
+    const images=await loadImages();
+    const added=last && images.find(i=>i.image_id===last.image_id);
+    if(added) showImage(added);
+    notice.textContent='已登记 '+uploaded+' 张。'+errors.join('；');
+  } catch(error){showError(error);} finally {
     event.submitter.disabled = false;
   }
 });

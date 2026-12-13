@@ -15,9 +15,10 @@ get('infer').onsubmit = async event => {
     if (!response.ok) throw Error(response.status === 422 ? '请检查图块尺寸与格式。' : '推理失败，状态码 ' + response.status);
     const bitmap = await createImageBitmap(await response.blob(), {colorSpaceConversion:'none'});
     const ctx = get('map').getContext('2d');
+    ctx.canvas.width=bitmap.width; ctx.canvas.height=bitmap.height;
     ctx.drawImage(bitmap,0,0);
     bitmap.close();
-    const pixels = ctx.getImageData(0,0,512,512);
+    const pixels = ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height);
     const counts = names.map(() => 0);
     const palette = colors.map(hex => parseInt(hex,16));
     for(let i=0;i<pixels.data.length;i+=4){
@@ -32,7 +33,7 @@ get('infer').onsubmit = async event => {
       if (!count) return;
       const item=document.createElement('li');
       item.style.borderLeft='1rem solid #'+colors[id];
-      item.textContent=names[id]+' · '+(100*count/(512*512)).toFixed(2)+'%';
+      item.textContent=names[id]+' · '+(100*count/(ctx.canvas.width*ctx.canvas.height)).toFixed(2)+'%';
       get('legend').append(item);
     });
     get('out').hidden=false;

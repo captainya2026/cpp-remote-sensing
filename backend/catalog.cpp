@@ -350,6 +350,14 @@ public:
         json(response, result + ']');
     }
 
+    void get_original(Id id, Response& response) {
+        std::lock_guard<std::mutex> lock(mutex);
+        Statement sql(storage.db, "SELECT original FROM images WHERE id=?");
+        sql.bind(1,id);
+        if (!sql.step()) {response.status=404; return;}
+        response.set_content(sql.bytes(0),"application/octet-stream");
+    }
+
     void get_png(Id id, bool task, Response& response) {
         std::lock_guard<std::mutex> lock(mutex);
         Statement sql(storage.db, task
@@ -378,7 +386,7 @@ private:
                 task_id = sql.number(0);
                 request.params.emplace("threshold", sql.text(2));
                 request.params.emplace("min_region", std::to_string(sql.number(3)));
-                Statement original(storage.db, "SELECT original FROM images WHERE id=?");
+                Statement original(storage.db, "SELECT preview FROM images WHERE id=?");
                 original.bind(1, sql.number(1));
                 original.step();
                 request.form.files.emplace("image", httplib::FormData{"image", original.bytes(0), "image", "", {}});
@@ -448,6 +456,9 @@ void register_catalog_routes(httplib::Server& server, httplib::Server::Handler a
     });
     server.Delete(R"(/api/catalog/([0-9]+))", [catalog](const Request& req, Response& res) {
         catalog->remove_image(request_id(req), res);
+    });
+    server.Get(R"(/api/catalog/([0-9]+)/original)", [catalog](const Request& req, Response& res) {
+        catalog->get_original(request_id(req),res);
     });
     server.Get(R"(/api/catalog/([0-9]+)/preview)", [catalog](const Request& req, Response& res) {
         catalog->get_png(request_id(req), false, res);
