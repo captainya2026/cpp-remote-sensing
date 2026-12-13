@@ -126,6 +126,7 @@ public:
     explicit Catalog(httplib::Server::Handler handler) : analyze(std::move(handler)) {
         storage.exec(
             "PRAGMA foreign_keys=ON;"
+            "CREATE TABLE IF NOT EXISTS surveys(id TEXT PRIMARY KEY, record TEXT NOT NULL, review TEXT NOT NULL);"
             "CREATE TABLE IF NOT EXISTS images("
             "id INTEGER PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL, captured TEXT NOT NULL,"
             "original BLOB NOT NULL, preview BLOB NOT NULL);"
@@ -350,6 +351,35 @@ public:
         json(response, result + ']');
     }
 
+    void surveys(const Request& req, Response& res) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (req.method == "GET") {
+            Statement query(storage.db,"SELECT record,review FROM surveys ORDER BY rowid DESC");
+            std::string result="[";
+            while(query.step()) {
+                if(result.size()>1) result += ',';
+                result += "{\"record\":" + json_string(query.text(0)) +
+                          ",\"review\":" + json_string(query.text(1)) + "}";
+            }
+            json(res,result+"]");
+            return;
+        }
+        const auto id=req.get_param_value("id");
+        const auto note=req.get_param_value("review");
+        if(id.empty() || id.size()>80 || note.size()>65536) {res.status=400; return;}
+        if(req.method=="PATCH") {
+            Statement update(storage.db,"UPDATE surveys SET review=? WHERE id=?");
+            update.bind(1,note);update.bind(2,id);update.step();
+            res.status=sqlite3_changes(storage.db)?204:404;
+        } else {
+            const auto body=req.get_param_value("record");
+            if(body.empty() || body.size()>4000000) {res.status=400;return;}
+            Statement add(storage.db,"INSERT OR IGNORE INTO surveys(id,record,review) VALUES(?,?,?)");
+            add.bind(1,id);add.bind(2,body);add.bind(3,note);add.step();
+            res.status=204;
+        }
+    }
+
     void get_original(Id id, Response& response) {
         std::lock_guard<std::mutex> lock(mutex);
         Statement sql(storage.db, "SELECT original FROM images WHERE id=?");
@@ -445,6 +475,10 @@ Id request_id(const Request& request) {
 
 void register_catalog_routes(httplib::Server& server, httplib::Server::Handler analyze_image) {
     const auto catalog = std::make_shared<Catalog>(std::move(analyze_image));
+    auto surveys = [catalog](const Request& req, Response& res) { catalog->surveys(req,res); };
+    server.Get("/api/surveys",surveys);
+    server.Post("/api/surveys",surveys);
+    server.Patch("/api/surveys",surveys);
     server.Post("/api/catalog", [catalog](const Request& req, Response& res) {
         catalog->add_image(req, res);
     });

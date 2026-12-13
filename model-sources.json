@@ -1,0 +1,18 @@
+{
+  "panoptes-buildings-v1.onnx": {
+    "url": "https://github.com/GeoLang/panoptes/releases/download/weights-buildings-v1/panoptes-buildings-v1.onnx",
+    "sha256": "11793572e0a600d66d70b0499e714432b93c93d226adb0b1d3a1fef4a2e2f5b4"
+  },
+  "deepness-roads.onnx": {
+    "url": "https://chmura.put.poznan.pl/s/y6S3CmodPy1fYYz/download",
+    "sha256": "00593a8171857a707a0b32498126def40e77c853780a8f2c6a7eb159167d686a"
+  },
+  "flair_12cl_resnet34_unet.onnx": {
+    "url": "https://huggingface.co/mandresyandri/flair-inc-onnx/resolve/main/flair_12cl_resnet34_unet.onnx",
+    "sha256": "83589b490756455b9d686c1e53b3056bc9526e23d8178dc66781f77425f52ceb"
+  },
+  "eurosat-resnet50.onnx": {
+    "url": "https://huggingface.co/krylox/resnet50-eurosat-onnx/resolve/main/model.onnx",
+    "sha256": "167cdd2e055d4b257ffa58de83bb67d6c8f51c5f11e2e1e4315d1c7c8d54ec0f"
+  }
+}

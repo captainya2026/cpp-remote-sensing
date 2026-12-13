@@ -47,7 +47,7 @@ get('batch').onsubmit = async event => {
     get('progress').textContent = '已分类 ' + (done - failures) + ' 张，失败 ' + failures + ' 张。';
     if (done > failures) {
       const details = Array.from(get('rows').rows, row => Array.from(row.cells, c=>c.textContent).join(' · '));
-      get('progress').textContent += saveAnalysis('EuroSAT 场景调查', files.map(f=>f.name), details.join('\n'));
+      get('progress').textContent += await saveAnalysis('EuroSAT 场景调查', files.map(f=>f.name), details.join('\n'));
     }
   } finally {
     button.disabled = false;

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(RemoteSensingPlatform LANGUAGES CXX)
 
 add_executable(remote_backend
+    backend/mask_analysis.cpp
     backend/main.cpp
     backend/routes.cpp
     backend/catalog.cpp

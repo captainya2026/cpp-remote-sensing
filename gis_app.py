@@ -106,7 +106,25 @@ def route(grid,start,end):
     return []
 def run():
     if mode=="reports":
+        st.subheader("影像任务")
+        images=get("/api/catalog").json()
+        selected=st.selectbox("筛选登记影像",[None]+images,format_func=lambda i: f"#{i['image_id']} · {i['name']}" if i else "全部影像")
+        for task in get("/api/tasks").json():
+            if selected and task["image_id"]!=selected["image_id"]: continue
+            with st.expander(f"任务 #{task['task_id']} · {task['name']} · {task['state']}"):
+                st.json(task)
+                if task.get("result_url"): st.link_button("打开结果掩膜",API+task["result_url"])
+        st.subheader("网页调查")
+        for row in get("/api/surveys").json():
+            try: survey=json.loads(row["record"])
+            except ValueError: continue
+            if selected and selected["name"] not in survey.get("inputs",[]): continue
+            with st.expander(survey["method"]+" · "+survey["time"]):
+                st.write(survey["inputs"],survey["summary"],row["review"] or "待复核")
+        st.link_button("编辑网页调查复核意见",API+"/archive.html")
+        st.subheader("专题报告")
         for created,image_id,title,body in db.execute("SELECT created,image_id,title,body FROM reports ORDER BY id DESC"):
+            if selected and image_id!=selected["image_id"]: continue
             with st.expander(f"{created} · #{image_id} · {title}"):
                 st.json(json.loads(body))
         import pandas as pd

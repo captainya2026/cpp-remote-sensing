@@ -37,7 +37,7 @@ get('infer').onsubmit = async event => {
       get('legend').append(item);
     });
     get('out').hidden=false;
-    get('status').textContent='分类完成。' + saveAnalysis('FLAIR-INC 地表分割', [file.name], names.map((name,i)=>name+' '+counts[i]+' 像素').join('，'));
+    get('status').textContent='分类完成。' + await saveAnalysis('FLAIR-INC 地表分割', [file.name], names.map((name,i)=>name+' '+counts[i]+' 像素').join('，'));
   } catch(error){get('status').textContent=error.message;}
   finally{button.disabled=false;}
 };

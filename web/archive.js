@@ -2,11 +2,17 @@ const pending = document.querySelector('#pending');
 const reports = document.querySelector('#reports');
 const message = document.querySelector('#message');
 pending.checked = new URLSearchParams(location.search).has('pending');
-function renderReports() {
+async function renderReports() {
   reports.replaceChildren();
   try {
-    const records = Object.keys(localStorage).filter(k=>k.startsWith(archivePrefix))
-      .map(k=>JSON.parse(localStorage.getItem(k))).sort((a,b)=>b.time.localeCompare(a.time));
+    for (const key of Object.keys(localStorage).filter(key=>key.startsWith(archivePrefix))) {
+      await persistSurvey(JSON.parse(localStorage.getItem(key)));
+      localStorage.removeItem(key);
+    }
+    const response=await fetch('/api/surveys',{cache:'no-store'});
+    if (!response.ok) throw Error('读取失败');
+    const records=(await response.json()).map(row=>({...JSON.parse(row.record),review:row.review}))
+      .sort((a,b)=>b.time.localeCompare(a.time));
     for (const r of records.filter(r=>!pending.checked || !r.review)) {
       const box = document.createElement('details');
       const title = document.createElement('summary');
@@ -21,10 +27,11 @@ function renderReports() {
       label.append(note);
       const save = document.createElement('button');
       save.textContent='保存复核意见';
-      save.onclick=()=>{
+      save.onclick=async()=>{
         try {
           r.review=note.value.trim();
-          localStorage.setItem(archivePrefix+r.id,JSON.stringify(r));
+          const response=await fetch("/api/surveys",{method:"PATCH",body:new URLSearchParams({id:r.id,review:r.review})});
+          if(!response.ok) throw Error("更新失败");
           renderReports();
           message.textContent='复核意见已保存。';
         } catch {message.textContent='保存失败，请检查浏览器存储。';}
@@ -44,7 +51,7 @@ function renderReports() {
       reports.append(box);
     }
     message.textContent=reports.childElementCount+' 份调查';
-  } catch {message.textContent='无法读取本浏览器的归档。';}
+  } catch {message.textContent='无法同步调查归档，请检查本地后台连接。';}
 }
 pending.onchange=renderReports;
 window.addEventListener('storage',renderReports);

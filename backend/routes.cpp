@@ -1,4 +1,5 @@
 #include "routes.hpp"
+#include "mask_analysis.hpp"
 #include "catalog.hpp"
 #include <httplib.h>
 #include <array>
@@ -338,6 +339,23 @@ void register_routes(httplib::Server& server) {
                              ",\"height\":" + std::to_string(image.rows) + "}", "application/json");
     };
 
+    server.Post("/api/masks/compare", [](const httplib::Request& req, httplib::Response& res) {
+        try {
+            auto decode = [&](const char* name) {
+                if(!req.form.has_file(name)) throw std::invalid_argument("Missing mask");
+                auto data=req.form.get_file(name).content;
+                std::vector<unsigned char> bytes(data.begin(),data.end());
+                return cv::imdecode(bytes,cv::IMREAD_GRAYSCALE);
+            };
+            auto result=compare_masks(decode("first"),decode("second"));
+            for(int i=0;i<4;++i)
+                res.set_header("X-Class-"+std::to_string(i),std::to_string(result.counts[i]));
+            res.set_header("X-Regions",std::to_string(result.shared_regions));
+            res.set_header("X-Width",std::to_string(result.classes.cols));
+            res.set_header("X-Height",std::to_string(result.classes.rows));
+            res.set_content(reinterpret_cast<const char*>(result.classes.data),result.classes.total(),"application/octet-stream");
+        } catch(const std::exception&) { res.status=422; }
+    });
     register_catalog_routes(server, handle_image);
     server.Post("/api/images", handle_image);
     server.Post("/api/images/grayscale", handle_image);

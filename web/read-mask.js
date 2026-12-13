@@ -15,3 +15,19 @@ async function readMask(file) {
     return raster;
   } finally {bitmap.close();}
 }
+
+async function compareMasksOnServer(files,colors) {
+  // Validate the uploaded pixel format before server-side classification.
+  for (const file of files) await readMask(file);
+  const body=new FormData();
+  body.append('first',files[0]); body.append('second',files[1]);
+  const res=await fetch('/api/masks/compare',{method:'POST',body});
+  if(!res.ok) throw Error('请检查两幅二值掩膜的尺寸与文件大小。');
+  const image=new ImageData(Number(res.headers.get('X-Width')),Number(res.headers.get('X-Height')));
+  const classes=new Uint8Array(await res.arrayBuffer());
+  for(let i=0;i<classes.length;i++) {
+    image.data.set(colors[classes[i]],4*i);
+    image.data[4*i+3]=255;
+  }
+  return {image,counts:colors.map((_,i)=>Number(res.headers.get('X-Class-'+i))),regions:Number(res.headers.get('X-Regions'))};
+}
