@@ -73,7 +73,11 @@ def own(mode,db):
     st.download_button("下载调查表模板","plot,crop,yield_kg_ha\nA,,\nB,,\n","labels.csv")
     red=st.number_input("红光波段",1,100,3)
     nir=st.number_input("近红外波段",1,100,4)
-    if not st.button("分析上传影像"):return
+    joint=mode=="joint"
+    if joint:
+        st.caption("填写至少两种作物，每类推荐至少 4 个有实测单产的地块。待测地块的 crop 和 yield_kg_ha 均留空。")
+        if not st.checkbox("同时计算分类与单产"):return
+    elif not st.button("分析上传影像"):return
     if len(files)<3 or not polygons or not labels or red==nir:raise ValueError("请补全输入，并指定不同的红光和近红外波段")
     data=pd.read_csv(labels,dtype={"plot":str}).set_index("plot",verify_integrity=True)
     geo=json.loads(polygons.getvalue())["features"]
@@ -93,6 +97,9 @@ def own(mode,db):
                 if not valid.any():raise ValueError(f"{day} 地块 {key} 缺少观测，请检查影像范围及无效值")
                 series[day][key]=float(np.median((b[valid]-a[valid])/(a[valid]+b[valid])))
     x=pd.DataFrame(series).loc[data.index]
+    if joint:
+        from joint_farm import show
+        return show(db,x,data,None,"联合分析 · "+", ".join(f.name for f in files))
     st.line_chart(x.T)
     if is_crop:
         centers=x.groupby(data["crop"]).mean()
