@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parent
 API = "http://127.0.0.1:8080"
 MODES = {"fence":"按保护区核查建筑掩膜","import":"多波段影像导入","reports":"专题成果","assets":"样区与参考资料","ecology":"生态指数与地块统计","quality":"掩膜质检","roads":"道路与阻断模拟","review":"图斑复核","benchmark":"并行性能实验","pair":"双期空间对齐","scenes":"卫星场景窗口分类"}
 st.set_page_config(page_title="遥感专题分析",layout="wide")
+st.markdown("""<style>
+.stApp {--primary-color:#006b6b; color:#153545; background:#fff;}
+.stMainBlockContainer {padding:1.6rem clamp(1rem,3vw,2.25rem) 3rem;}
+.stApp h2,.stApp h3 {color:#153545;font-size:1.15rem;}
+.stApp [data-testid="stExpander"] details,.stApp [data-testid="stForm"] {border-color:#d7e5eb;}
+.stApp button[kind="primary"] {background:#006b6b;border-color:#006b6b;color:white;}
+.stApp button[kind="secondary"] {color:#005c5a;border-color:#b9d9da;font-size:.88rem;}
+.stApp button[kind="secondary"]:hover {background:#def3f0;}
+.stApp button:focus-visible {outline:3px solid #086baf;outline-offset:2px;}
+.stApp [data-testid="stFileUploaderDropzone"] {background:#eff6f9;}
+.stApp [data-testid="stCaptionContainer"] {color:#496574;}
+</style>""",unsafe_allow_html=True)
 mode = st.query_params.get("mode","assets")
 if mode in ("building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel

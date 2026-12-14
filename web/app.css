@@ -96,9 +96,66 @@ body:has(.rail) {display:grid;grid-template-columns:15rem minmax(0,1fr);min-heig
 
 .module-frame {width:100%;height:78vh;min-height:28rem;border:1px solid var(--line);border-radius:.65rem;background:white;} .embedded main {padding:.75rem;} dt {font-weight:650;} dd {margin:0 0 .5rem;}
 
-/* Page names and responsibilities in the workspace navigation. */
-body:has(.rail nav a small) {grid-template-columns:minmax(17rem,21rem) minmax(0,1fr);}
-.rail nav a:has(small) {display:grid;grid-template-columns:5.4rem 1fr;gap:.4rem;align-items:baseline;padding:.5rem .6rem;}
-.rail nav a small {color:var(--muted);font-size:.78rem;line-height:1.4;}
-.rail nav a[aria-current="page"] {background:#c8e5ea;border-radius:.35rem;font-weight:700;}
-@media(max-width:52rem){body:has(.rail nav a small){grid-template-columns:14rem minmax(0,1fr);}.rail nav a:has(small){grid-template-columns:1fr;gap:.1rem;}}
+
+/* Shared cartographic workspace */
+:root {
+  --ink:#153545; --muted:#496574; --accent:#006b6b;
+  --line:#d7e5eb; --wash:#eff6f9; --tint:#def3f0;
+}
+body { background:var(--wash); font-family:"Segoe UI","Microsoft YaHei UI",sans-serif; }
+body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
+.rail { background:#f8fcfd; border-color:var(--line); padding:1.4rem .9rem; }
+.brand { display:flex; align-items:center; gap:.6rem; margin:0 .35rem 1.5rem; font-size:1.08rem; }
+.brand::before {
+  content:""; width:1.25rem; height:1.25rem; border:2px solid var(--accent);
+  transform:rotate(-30deg) skew(10deg); border-radius:4px;
+  box-shadow:-3px 4px 0 #92d5cc,-6px 8px 0 #c9e9ed; margin:0 .45rem .4rem;
+}
+.rail details { margin:.4rem 0; }
+.rail summary,.rail details[open] summary {
+  background:transparent; color:var(--ink); border-bottom:1px solid var(--line);
+  border-radius:0; padding:.7rem .45rem; font-size:.94rem;
+}
+.rail summary::marker {color:var(--accent);}
+.rail details div { border:none; margin:.35rem 0; gap:.15rem; }
+.rail nav a:has(small) { display:grid; grid-template-columns:1fr; gap:.06rem; padding:.43rem .95rem; color:var(--ink); font-size:.92rem; border-radius:.45rem; }
+.rail nav a small {font-size:.765rem; font-weight:400;}
+.rail nav a:hover,.rail summary:hover { background:#e9f4f7; text-decoration:none; }
+.rail nav a[aria-current="page"] { background:var(--tint); color:#005c5a; box-shadow:inset 3px 0 var(--accent); }
+.rail + main { width:100%; max-width:90rem; padding:1.45rem clamp(.8rem,2.6vw,2.7rem); }
+.rail + main > h1 {font-size:1.52rem; margin:0 0 1rem; letter-spacing:.02em;}
+.module-frame {height:calc(100dvh - 7rem); border-radius:.8rem; display:block;}
+.embedded {background:white; font-size:.9rem;}
+.embedded main {padding:1.3rem; width:100%;}
+.embedded main > .panel {border:0; border-radius:0; margin:0; padding:0 0 1.1rem;}
+.embedded main > .panel + .panel {padding-top:1rem; border-top:1px solid var(--line);}
+.embedded h2 {font-size:1.05rem; margin-bottom:.75rem;}
+.embedded label {font-size:.84rem; min-width:0; max-width:100%;}
+.embedded input:not([type=range]) {background:#f8fbfc; min-height:2.35rem; width:100%;}
+#images li {padding:.7rem .45rem; gap:.5rem; font-variant-numeric:tabular-nums;}
+#images li:hover {background:#f5fafb;}
+#images .asset-copy {display:grid; gap:.12rem; flex:1 1 14rem; min-width:0;}
+#images small {font-size:.8rem; color:var(--muted);}
+#images .actions {gap:.2rem; align-items:center;}
+#images button {
+  font-size:.81rem; line-height:1.3; font-weight:500; padding:.28rem .56rem;
+  min-height:2rem; background:transparent; color:#315666; border:1px solid transparent;
+  border-radius:.38rem; touch-action:manipulation;
+}
+#images button:first-child {background:var(--tint); color:#005955;}
+#images button.danger {color:#a03439;}
+#images button:hover {background:#e3f0f5; border-color:#abcbd3;}
+#images button.danger:hover {background:#fff1ef; border-color:#e6babb;}
+:focus-visible {outline:3px solid #086baf; outline-offset:2px;}
+@media(max-width:48rem) {
+  body:has(.rail nav a small) {display:block;}
+  .rail {height:auto; position:static; padding:.8rem;}
+  .brand {margin-bottom:.5rem;}
+  .rail nav {display:block;}
+  .rail details[open] div {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));}
+  .rail nav a small { display:none; }
+  .rail nav a:has(small) {padding:.5rem;}
+  .embedded main {padding:.8rem;}
+  .module-frame {height:80dvh;}
+}
+@media(pointer:coarse) {#images button {min-height:2.6rem;}}

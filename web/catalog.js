@@ -296,8 +296,14 @@ async function loadImages() {
   select('empty-images').hidden = images.length > 0;
   for (const image of images) {
     const row = document.createElement('li');
-    row.textContent = (image.code || '#'+image.image_id) + ' · ' + image.name
-      + (image.area ? ' · ' + image.area : '') + (image.date ? ' · ' + image.date : '');
+    const copy = document.createElement('div');
+    copy.className = 'asset-copy';
+    const title = document.createElement('strong');
+    title.textContent = image.name;
+    const meta = document.createElement('small');
+    meta.textContent = [image.code || '#' + image.image_id, image.area, image.date].filter(Boolean).join(' · ');
+    copy.append(title, meta);
+    row.append(copy);
     const actions = document.createElement('div');
     actions.className = 'actions';
     actions.append(
