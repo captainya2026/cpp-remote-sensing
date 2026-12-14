@@ -50,7 +50,9 @@ def classification(db):
         result=classify()
         store(db,"公开分类实验","UCI 525",result)
     if "matrix" not in result:return
-    labels=["类别 "+str(i) for i in result["labels"]]
+    names=["玉米","豌豆","油菜","大豆","燕麦","小麦","阔叶作物"]
+    labels=[names[int(i)-1] for i in result["labels"]]
+    st.caption("UCI 525 · "+ "、".join(labels)+"。第七类 Broadleaf 未细分到具体品种。")
     matrix=pd.DataFrame(result["matrix"],index=labels,columns=labels)
     st.metric("留出样本准确率",f"{result['accuracy']:.2%}")
     st.bar_chart(pd.DataFrame({"各类召回率 (%)":100*np.diag(matrix)/matrix.sum(axis=1)}))
@@ -112,7 +114,8 @@ def own(mode,db):
     store(db,"自有影像分类" if is_crop else "自有影像估产",json.dumps([f.name for f in files]),json.loads(target.to_json(orient="index",date_format="iso")))
 
 def practice(mode,db):
-    selection=st.radio("数据来源",["公开案例","上传自己的影像"],horizontal=True)
+    selection=st.radio("数据来源",["模板案例","上传自己的影像"],horizontal=True)
     if selection=="上传自己的影像":own(mode,db)
     elif mode=="crop-type":classification(db)
     else:barley(db)
+    return selection
