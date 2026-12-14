@@ -21,6 +21,14 @@ st.set_page_config(page_title="遥感专题分析",layout="wide")
 mode = st.query_params.get("mode","assets")
 if mode in ("downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
+    @st.cache_resource
+    def resume_surveys():
+        from survey_engine import recover
+        import threading
+        worker=threading.Thread(target=recover,daemon=True)
+        worker.start()
+        return worker
+    resume_surveys()
     try:
         panel(mode)
     except Exception as error:

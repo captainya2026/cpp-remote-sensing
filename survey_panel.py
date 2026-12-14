@@ -23,7 +23,7 @@ def panel(mode):
             return
         if mode in ["jobs","layers"]:
             if mode=="jobs":st.button("刷新进度")
-            records=[dict(r) for r in db.execute("SELECT id,kind,params,status,detail FROM runs ORDER BY id DESC")]
+            records=[dict(r) for r in db.execute("SELECT id,kind,params,status,detail,code FROM runs ORDER BY id DESC")]
             if mode=="jobs":
                 for t in engine.requests.get(engine.API+"/tasks",timeout=10).json():
                     code=t.get("code") or str(t["task_id"])
@@ -44,9 +44,17 @@ def panel(mode):
                                 st.rerun()
             for r in records:
                 if mode=="layers" and r["status"]!="完成":continue
-                with st.expander(f"S{r['id']} · {r['kind']} · {r['status']}"):
+                number=r["code"] or f"S{r['id']}"
+                with st.expander(f"{number} · {r['kind']} · {r['status']}"):
                     st.write("输入",r["params"])
                     if mode=="jobs":
+                        new=st.text_input("专题编号",value=number,key=f"code{r['id']}").strip()
+                        if st.button("保存专题编号",key=f"edit{r['id']}"):
+                            if not new or len(new)>48 or (new.upper().startswith("S") and new[1:].isdigit()):
+                                raise ValueError("自定义编号限 48 字，S 加数字保留给系统。")
+                            with db:
+                                db.execute("UPDATE runs SET code=? WHERE id=?",(new,r["id"]))
+                            st.rerun()
                         if r["status"]=="失败":st.write(r["detail"])
                         if r["status"]=="完成":st.write("结果编号",f"S{r['id']}")
                         if r["status"] in ["完成","失败"] and st.checkbox("确认移除任务及其结果",key=f"ack{r['id']}"):
@@ -112,6 +120,24 @@ def panel(mode):
             return
         if mode in ("crop-type","yield"):
             kind=types[4 if mode=="crop-type" else 5]
+            if mode=="crop-type":
+                with st.expander("公开数据验证 · UCI Winnipeg"):
+                    st.caption("2012 年两期光学特征，按类别分层随机留出 20% 样本。原表缺少地块编号，无法验证跨地块泛化。")
+                    if st.button("运行公开数据分类实验"):
+                        from field_validation import classify
+                        result=classify()
+                        with db:
+                            db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",("公开分类实验","UCI 525","完成",json.dumps(result,ensure_ascii=False)))
+                        st.json(result)
+            if mode=="yield":
+                with st.expander("公开田间试验 · AGIcam 春小麦"):
+                    raw=st.file_uploader("Spring_wheat_data.csv · Zenodo 17970104",type=["csv"])
+                    if raw and st.button("按品种留出评估"):
+                        from field_validation import wheat
+                        result=wheat(raw.getvalue())
+                        with db:
+                            db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",("小麦估产验证","AGIcam 2022","完成",json.dumps(result,ensure_ascii=False)))
+                        st.json(result)
             candidates={r["id"]:json.loads(r["meta"]) for r in db.execute("SELECT * FROM samples WHERE kind=?",(kind,))}
             if not candidates:st.info("需要同季地块时序和调查样本。每块田至少三个有效日期。");return
             target=st.selectbox("预测样本",list(candidates),format_func=lambda i:f"{i} · 地块 {candidates[i]['plot']}")

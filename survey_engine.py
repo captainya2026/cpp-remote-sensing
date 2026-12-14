@@ -1,5 +1,6 @@
 import io,json,sqlite3,datetime,threading
 from pathlib import Path
+from contextlib import closing
 import numpy as np
 import requests
 from PIL import Image
@@ -11,19 +12,23 @@ from rasterio.warp import transform_geom
 ROOT=Path(__file__).parent
 API="http://127.0.0.1:8080/api"
 PRODUCTS={"2021-08-18":"ia_m_4209359_se_15_060_20210818","2023-09-02":"ia_m_4209359_se_15_030_20230902_20240104","2025-08-13":"ia_m_4209359_se_15_060_20250813"}
-AREAS={"Ames 农田候选区":"-93.678,42.016,-93.674,42.019","Ames A":"-93.650,42.020,-93.646,42.023","Ames B":"-93.646,42.020,-93.642,42.023"}
+AREAS={"CDL Corn":"-93.6767,42.0576,-93.6727,42.0606","CDL Soy":"-93.687,42.048,-93.683,42.051","Ames 农田候选区":"-93.678,42.016,-93.674,42.019","Ames A":"-93.650,42.020,-93.646,42.023","Ames B":"-93.646,42.020,-93.642,42.023"}
 def connect():
     db=sqlite3.connect(ROOT/"data/catalog.sqlite3",timeout=15)
     db.row_factory=sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db
-with connect() as db:
+with closing(connect()) as db, db:
     db.executescript("""
     CREATE TABLE IF NOT EXISTS products(source TEXT,product TEXT,bounds TEXT,image INTEGER REFERENCES images(id) ON DELETE CASCADE,PRIMARY KEY(source,product));
     CREATE TABLE IF NOT EXISTS samples(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,meta TEXT,mask BLOB);
     CREATE TABLE IF NOT EXISTS links(sample INTEGER REFERENCES samples(id) ON DELETE CASCADE,image INTEGER REFERENCES images(id) ON DELETE RESTRICT,PRIMARY KEY(sample,image));
     CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,params TEXT,status TEXT,detail TEXT DEFAULT '',result BLOB);
     """)
+    if "code" not in [col[1] for col in db.execute("PRAGMA table_info(runs)")]:
+        db.execute("ALTER TABLE runs ADD COLUMN code TEXT COLLATE NOCASE")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS run_number ON runs(code)")
+
 def png(a):
     stream=io.BytesIO()
     Image.fromarray(a).save(stream,format="PNG")
@@ -91,10 +96,13 @@ def crop(db,i):
     mask=np.isin(np.asarray(Image.open(io.BytesIO(r.content))),[10,11])
     return {"候选耕地像素":int(mask.sum()),"模型":"FLAIR-INC 10+11"},png(mask.astype("uint8")*255)
 def run(job):
-    with connect() as db:
+    with closing(connect()) as db, db:
+        claimed=db.execute("UPDATE runs SET status='运行中' WHERE id=? AND status='排队'",(job,))
+        db.commit()
+        if not claimed.rowcount:return
         row=db.execute("SELECT * FROM runs WHERE id=?",(job,)).fetchone()
         if not row:return
-        db.execute("UPDATE runs SET status='运行中' WHERE id=?",(job,))
+
         db.commit()
         try:
             args=json.loads(row["params"])
@@ -111,7 +119,7 @@ def run(job):
 def enqueue(db,kind,args):
     with db:
         i=db.execute("INSERT INTO runs(kind,params,status) VALUES(?,?,'排队')",(kind,json.dumps(args,ensure_ascii=False))).lastrowid
-    threading.Thread(target=run,args=( i,),daemon=True).start()
+    threading.Thread(target=run,args=(i,),daemon=True).start()
     return i
 def features(db,meta):
     days=[]
@@ -138,7 +146,7 @@ def predict(db,kind,target):
     import hashlib
     rows={r["id"]:json.loads(r["meta"]) for r in db.execute("SELECT id,meta FROM samples WHERE kind=?",(kind,))}
     t=rows[target]
-    training={i:r for i,r in rows.items() if r["plot"]!=t["plot"] and r["season"]==t["season"] and r["bands"]==t["bands"] and r["label"] and (kind=="作物分类" or r["crop"]==t["crop"])}
+    training={i:r for i,r in rows.items() if r["plot"]!=t["plot"] and r["season"]==t["season"] and r["bands"]==t["bands"] and r["label"] not in (None,"") and (kind=="作物分类" or r["crop"]==t["crop"])}
     version=hashlib.sha256(json.dumps(training,sort_keys=True).encode()).hexdigest()[:12]
     result={"地块":t["plot"],"年份":t["year"],"季次":t["season"],"训练样本":list(training),"版本":version}
     if kind=="作物分类":
@@ -154,3 +162,10 @@ def predict(db,kind,target):
         coef=np.linalg.lstsq(x,[r["label"] for r in training.values()],rcond=None)[0]
         result.update(模型="NDVI 均值和峰值线性回归 v1",作物=t["crop"],单产=float(design(t)@coef),单位="kg/ha",系数=coef.tolist())
     return result
+
+def recover():
+    with closing(connect()) as db, db:
+        db.execute("UPDATE runs SET status='排队' WHERE status='运行中'")
+        ids=[r[0] for r in db.execute("SELECT id FROM runs WHERE status='排队'")]
+    for job in ids:
+        run(job)
