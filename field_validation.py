@@ -22,7 +22,8 @@ def classify():
     centers=train.groupby("label")[features].mean()
     distances=np.column_stack([(((test[features]-row)/scale)**2).sum(axis=1) for _,row in centers.iterrows()])
     predicted=centers.index.to_numpy()[distances.argmin(axis=1)]
-    return {"source":"https://archive.ics.uci.edu/dataset/525/","classes":len(centers),"train":len(train),"test":len(test),"accuracy":float(np.mean(predicted==test.label.to_numpy()))}
+    matrix=pd.crosstab(test.label.to_numpy(),predicted)
+    return {"matrix":matrix.to_numpy().tolist(),"labels":matrix.index.tolist(),"source":"https://archive.ics.uci.edu/dataset/525/","classes":len(centers),"train":len(train),"test":len(test),"accuracy":float(np.mean(predicted==test.label.to_numpy()))}
 
 def wheat(raw):
     import hashlib
