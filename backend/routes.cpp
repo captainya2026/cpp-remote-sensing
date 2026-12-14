@@ -1,3 +1,7 @@
+#ifdef __INTELLISENSE__
+#pragma hdrstop
+#endif
+
 #include "routes.hpp"
 #include "mask_analysis.hpp"
 #include "catalog.hpp"

@@ -157,6 +157,14 @@ public:
             "UPDATE catalog_ids SET last_id=MAX(last_id,new.id) WHERE kind='image'; END;"
             "CREATE TRIGGER IF NOT EXISTS remember_task_id AFTER INSERT ON tasks BEGIN "
             "UPDATE catalog_ids SET last_id=MAX(last_id,new.id) WHERE kind='task'; END;");
+        if (schema_version < 2) {
+            storage.exec("BEGIN;"
+                "ALTER TABLE images ADD COLUMN code TEXT COLLATE NOCASE;"
+                "ALTER TABLE tasks ADD COLUMN code TEXT COLLATE NOCASE;"
+                "CREATE UNIQUE INDEX image_code ON images(code);"
+                "CREATE UNIQUE INDEX task_code ON tasks(code);"
+                "PRAGMA user_version=2; COMMIT;");
+        }
         worker = std::thread([this] { run(); });
     }
 
@@ -273,7 +281,7 @@ public:
     void list_images(const Request& request, Response& response) {
         std::lock_guard<std::mutex> lock(mutex);
         Statement sql(storage.db,
-            "SELECT id,name,area,captured FROM images WHERE instr(name,?)>0 OR ?='' "
+            "SELECT id,name,area,captured,code FROM images WHERE instr(name,?)>0 OR ?='' "
             "ORDER BY id DESC");
         // Empty filters are optional; area and date are combined with the name filter below.
         const auto name = request.get_param_value("name");
@@ -290,7 +298,7 @@ public:
                 (!date.empty() && captured != date)) { continue; }
             if (result.size() > 1) { result += ','; }
             result += "{\"image_id\":" + std::to_string(sql.number(0)) +
-                ",\"name\":" + json_string(sql.text(1)) + ",\"area\":" + json_string(image_area) +
+                ",\"name\":" + json_string(sql.text(1)) + ",\"area\":" + json_string(image_area) + ",\"code\":" + json_string(sql.text(4)) +
                 ",\"date\":" + json_string(captured) +
                 ",\"preview_url\":\"/api/catalog/" + std::to_string(sql.number(0)) + "/preview\"}";
         }
@@ -324,18 +332,45 @@ public:
         pending.notify_one();
     }
 
+    void set_code(bool image, Id id, const Request& req, Response& res) {
+        const auto code=req.form.get_field("code");
+        if(code.empty() || code.size()>96 || code.front()=='#' || code.find_first_of("\r\n\t")!=std::string::npos) {
+            json(res,R"({"error":"Invalid code"})",400); return;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        Statement duplicate(storage.db,image ? "SELECT id FROM images WHERE code=? AND id<>?" :
+            "SELECT id FROM tasks WHERE code=? AND id<>?");
+        duplicate.bind(1,code); duplicate.bind(2,id);
+        if(duplicate.step()){json(res,R"({"error":"Code already used"})",409);return;}
+        Statement update(storage.db,image?"UPDATE images SET code=? WHERE id=?":"UPDATE tasks SET code=? WHERE id=?");
+        update.bind(1,code); update.bind(2,id); update.step();
+        if(!sqlite3_changes(storage.db)){json(res,"{}",404);return;}
+        json(res,"{}");
+    }
+
+    void remove_task(Id id, Response& res) {
+        std::lock_guard<std::mutex> lock(mutex);
+        Statement state(storage.db,"SELECT state FROM tasks WHERE id=?");
+        state.bind(1,id);
+        if(!state.step()){json(res,"{}",404);return;}
+        if(state.text(0)=="running"){json(res,R"({"error":"Task is running"})",409);return;}
+        Statement remove(storage.db,"DELETE FROM tasks WHERE id=?");
+        remove.bind(1,id);remove.step();
+        json(res,"{}");
+    }
+
     void list_tasks(Response& response) {
         std::lock_guard<std::mutex> lock(mutex);
         Statement sql(storage.db,
             "SELECT t.id,t.image_id,i.name,t.state,t.created,t.threshold,t.white,t.total,t.regions,t.error,"
-            "t.requested_threshold,t.min_region FROM tasks t JOIN images i ON i.id=t.image_id ORDER BY t.id DESC");
+            "t.requested_threshold,t.min_region,t.code FROM tasks t JOIN images i ON i.id=t.image_id ORDER BY t.id DESC");
         std::string result = "[";
         while (sql.step()) {
             if (result.size() > 1) { result += ','; }
             const auto id = std::to_string(sql.number(0));
             const auto state = sql.text(3);
             result += "{\"task_id\":" + id + ",\"image_id\":" + std::to_string(sql.number(1)) +
-                ",\"name\":" + json_string(sql.text(2)) + ",\"state\":" + json_string(state) +
+                ",\"name\":" + json_string(sql.text(2)) + ",\"state\":" + json_string(state) + ",\"code\":" + json_string(sql.text(12)) +
                 ",\"created\":" + json_string(sql.text(4)) + ",\"error\":" + json_string(sql.text(9));
             result += ",\"requested_threshold\":" + json_string(sql.text(10)) +
                 ",\"min_region\":" + std::to_string(sql.number(11));
@@ -479,6 +514,14 @@ void register_catalog_routes(httplib::Server& server, httplib::Server::Handler a
     server.Get("/api/surveys",surveys);
     server.Post("/api/surveys",surveys);
     server.Patch("/api/surveys",surveys);
+    server.Patch(R"(/api/(catalog|tasks)/([0-9]+)/code)", [catalog](const Request& req, Response& res) {
+        const auto id=bounded_integer(req.matches[2].str(),1,INT64_MAX);
+        if(!id){res.status=400;return;}
+        catalog->set_code(req.matches[1].str()=="catalog",*id,req,res);
+    });
+    server.Delete(R"(/api/tasks/([0-9]+))",[catalog](const Request& req,Response& res){
+        catalog->remove_task(request_id(req),res);
+    });
     server.Post("/api/catalog", [catalog](const Request& req, Response& res) {
         catalog->add_image(req, res);
     });

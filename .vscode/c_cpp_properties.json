@@ -8,11 +8,16 @@
         "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um"
       ],
       "defines": [
+        "REMOTE_DATA_DIR=\"${workspaceFolder}/data\"",
+        "REMOTE_EUROSAT_MODEL=\"${workspaceFolder}/models/eurosat-resnet50-opencv.onnx\"",
+        "REMOTE_FLAIR_MODEL=\"${workspaceFolder}/models/flair_12cl_resnet34_unet.onnx\"",
+        "REMOTE_BUILDING_MODEL=\"${workspaceFolder}/models/panoptes-buildings-v1.onnx\"",
         "REMOTE_WEB_DIR=\"${workspaceFolder}/web\""
       ],
       "cppStandard": "c++17",
       "intelliSenseMode": "windows-msvc-x64",
-      "windowsSdkVersion": "10.0.26100.0"
+      "windowsSdkVersion": "10.0.26100.0",
+      "configurationProvider": "ms-vscode.cmake-tools"
     }
   ],
   "version": 4

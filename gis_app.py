@@ -21,7 +21,8 @@ st.set_page_config(page_title="遥感专题分析",layout="wide")
 mode = st.query_params.get("mode","assets")
 if mode not in MODES: mode="assets"
 st.title(MODES[mode])
-st.link_button("返回遥感平台",API)
+if st.query_params.get("embed") != "true":
+    st.link_button("返回遥感平台",API)
 db = sqlite3.connect(ROOT/"data"/"survey.sqlite3")
 db.execute("CREATE TABLE IF NOT EXISTS materials(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, content BLOB, UNIQUE(name,kind))")
 db.execute("CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, image_id INTEGER, x INTEGER,y INTEGER,note TEXT)")

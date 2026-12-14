@@ -280,23 +280,35 @@ select('edit-image-form').addEventListener('submit', async (event) => {
 });
 select('edit-image').addEventListener('close', () => { select('edit-status').textContent = ''; });
 
+const viewMode=new URLSearchParams(location.search).get('panel') || 'assets';
+async function renameCode(kind,id,oldCode) {
+  const code=prompt('输入自定义编号，例如 WHU-01。系统编号保留 # 前缀。',oldCode || '');
+  if(!code || !code.trim()) return;
+  const form=new FormData();form.append('code',code.trim());
+  const response=await fetch('/api/'+kind+'/'+id+'/code',{method:'PATCH',body:form});
+  if(!response.ok) throw Error(response.status===409?'该编号已被使用。':'编号保存失败。');
+  if(kind==='catalog') await loadImages(); else await loadTasks();
+}
 async function loadImages() {
   const images = await request('/api/catalog?' + new URLSearchParams(new FormData(filter)));
   images.sort((left, right) => left.image_id - right.image_id);
   select('images').replaceChildren();
   select('empty-images').hidden = images.length > 0;
-  for (const [index, image] of images.entries()) {
+  for (const image of images) {
     const row = document.createElement('li');
-    row.textContent = (index + 1) + '. ' + image.name
+    row.textContent = (image.code || '#'+image.image_id) + ' · ' + image.name
       + (image.area ? ' · ' + image.area : '') + (image.date ? ' · ' + image.date : '');
     const actions = document.createElement('div');
     actions.className = 'actions';
     actions.append(
       actionButton('查看影像', '查看影像 ' + image.name, async () => showImage(image)),
+    );
+    if(viewMode==='assets') actions.append(
+      actionButton('改编号','修改影像编号',()=>renameCode('catalog',image.image_id,image.code)),
       actionButton('编辑', '编辑影像 ' + image.name, async () => editImage(image)),
       actionButton('删除', '删除影像 ' + image.name, () => deleteImage(image))
     );
-    actions.lastElementChild.className = 'secondary danger';
+    if(viewMode==='assets') actions.lastElementChild.className = 'secondary danger';
     row.append(actions);
     select('images').append(row);
   }
@@ -319,17 +331,29 @@ async function loadTasks() {
 }
 
 function renderTasks() {
-  const visibleTasks = taskList.filter((task) => !taskFilter.value || task.state === taskFilter.value);
+  const layers=viewMode==="layers";
+  const visibleTasks = taskList.filter(t=>!layers || t.result_url).filter((task) => !taskFilter.value || task.state === taskFilter.value);
   select('tasks').replaceChildren();
   select('empty-tasks').hidden = visibleTasks.length > 0;
   exportTasks.hidden = !taskList.some((task) => task.state === 'completed');
   for (const task of visibleTasks) {
     const row = document.createElement('li');
     const summary = document.createElement('span');
-    summary.textContent = '#' + task.task_id + ' · ' + task.name
+    summary.textContent = (task.code || '#'+task.task_id) + ' · ' + task.name
       + ' · ' + taskMethodName(task) + ' · ' + labels[task.state] + (task.error ? ' · ' + task.error : '');
     row.append(summary);
-    if (task.result_url) {
+    if(viewMode==='jobs'){
+      row.append(actionButton('改编号','修改任务编号',()=>renameCode('tasks',task.task_id,task.code)));
+      const remove=actionButton('删除','删除任务',async()=>{
+        if(!confirm('删除此任务及其结果图层？原始影像将保留。')) return;
+        await request('/api/tasks/'+task.task_id,{method:'DELETE'});
+        await loadTasks();
+      });
+      remove.disabled=task.state==='running';
+      row.append(remove);
+    }
+    if(layers) summary.textContent=task.name+' · '+taskMethodName(task)+' · '+(task.code || '#'+task.task_id);
+    if (layers && task.result_url) {
       row.append(actionButton('打开结果', '打开任务 ' + task.task_id + ' 的结果', () => showResult(task)));
     }
     select('tasks').append(row);

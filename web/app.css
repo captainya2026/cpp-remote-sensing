@@ -93,3 +93,12 @@ body:has(.rail) {display:grid;grid-template-columns:15rem minmax(0,1fr);min-heig
 .directory-grid section:target {outline:2px solid #498697;outline-offset:2px;}
 @media(max-width:56rem){body:has(.rail){grid-template-columns:12rem minmax(0,1fr);} .directory-grid{grid-template-columns:1fr;}}
 @media(max-width:42rem){body:has(.rail){display:block;}.rail{position:static;height:auto;padding:.8rem 1rem;}.brand{margin:0 0 .6rem;}.rail nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}.rail details{margin:0;}}
+
+.module-frame {width:100%;height:78vh;min-height:28rem;border:1px solid var(--line);border-radius:.65rem;background:white;} .embedded main {padding:.75rem;} dt {font-weight:650;} dd {margin:0 0 .5rem;}
+
+/* Page names and responsibilities in the workspace navigation. */
+body:has(.rail nav a small) {grid-template-columns:minmax(17rem,21rem) minmax(0,1fr);}
+.rail nav a:has(small) {display:grid;grid-template-columns:5.4rem 1fr;gap:.4rem;align-items:baseline;padding:.5rem .6rem;}
+.rail nav a small {color:var(--muted);font-size:.78rem;line-height:1.4;}
+.rail nav a[aria-current="page"] {background:#c8e5ea;border-radius:.35rem;font-weight:700;}
+@media(max-width:52rem){body:has(.rail nav a small){grid-template-columns:14rem minmax(0,1fr);}.rail nav a:has(small){grid-template-columns:1fr;gap:.1rem;}}
