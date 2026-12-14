@@ -160,14 +160,32 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 }
 @media(pointer:coarse) {#images button {min-height:2.6rem;}}
 
-.rail nav > .primary-page {
-  display:flex; align-items:center; gap:.52rem; padding:.72rem .45rem;
-  color:var(--ink); font-size:.94rem; font-weight:650;
-  border-bottom:1px solid var(--line);
+
+/* Five peer destinations share one leading mark; only groups expand. */
+.rail nav > details { margin:0; }
+.rail nav > .primary-page,
+.rail nav > details > summary {
+  display:flex; align-items:center; gap:.65rem;
+  min-height:3rem; padding:.68rem .6rem; margin:0;
+  border:0; border-radius:.4rem; font-size:.94rem;
+  font-weight:650; color:var(--ink); list-style:none;
 }
-.rail nav > .primary-page::before {
-  content:""; width:.52rem; height:.52rem; border:2px solid var(--accent);
-  border-radius:2px; box-sizing:border-box;
+.rail nav > details > summary::-webkit-details-marker {display:none;}
+.rail nav > .primary-page::before,
+.rail nav > details > summary::before {
+  content:""; flex:none; width:1rem; height:1rem;
+  background:linear-gradient(var(--accent) 0 0) 0 0 / 43% 43% no-repeat,
+             linear-gradient(var(--accent) 0 0) 100% 0 / 43% 43% no-repeat,
+             linear-gradient(var(--accent) 0 0) 0 100% / 43% 43% no-repeat,
+             linear-gradient(var(--accent) 0 0) 100% 100% / 43% 43% no-repeat;
 }
-.rail nav > .primary-page[aria-current] {color:#005c5a;}
-.rail nav > .primary-page[aria-current]::before {background:var(--accent);}
+.rail nav > details > summary::after {
+  content:""; margin-left:auto; width:.42rem; height:.42rem;
+  border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(-45deg);
+}
+.rail nav > details[open] > summary::after {transform:rotate(45deg);}
+.rail nav > details[open] > summary,.rail nav > .primary-page[aria-current] {
+  background:var(--tint); color:#005c5a; box-shadow:inset 3px 0 var(--accent);
+}
+.rail nav > details > summary:hover {background:#e3f0f5;}
+.rail details div {margin-left:1rem;}
