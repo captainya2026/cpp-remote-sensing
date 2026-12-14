@@ -28,10 +28,10 @@ st.markdown("""<style>
 .stApp button[kind="secondary"]:hover {background:#def3f0;}
 .stApp button:focus-visible {outline:3px solid #086baf;outline-offset:2px;}
 .stApp [data-testid="stFileUploaderDropzone"] {background:#eff6f9;}
-.stApp [data-testid="stCaptionContainer"] {color:#496574;}
+.stApp [data-testid="stCaptionContainer"] p,.stApp [data-testid="stCaptionContainer"] {color:#496574;}
 </style>""",unsafe_allow_html=True)
 mode = st.query_params.get("mode","assets")
-if mode in ("building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
+if mode in ("studio","assistant","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
     @st.cache_resource
     def resume_surveys():
