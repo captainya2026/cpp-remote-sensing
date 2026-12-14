@@ -20,11 +20,28 @@ def reply(question,context):
         path=Path(tmp)/"prompt.txt"
         path.write_text(text,encoding="utf8")
         proc=subprocess.run([str(EXE),"-m",str(MODEL),"-f",str(path),"-n","400","-c","3072",
-            "-t","4","--temp","0.2","--no-display-prompt"],capture_output=True,
+            "-t","4","--temp","0.2","--no-display-prompt","--no-conversation"],
+            stdin=subprocess.DEVNULL,capture_output=True,
             timeout=100,creationflags=subprocess.CREATE_NO_WINDOW)
     answer=proc.stdout.decode("utf8","replace").split("<|im_end|>")[0].strip()
-    if proc.returncode or not answer:raise RuntimeError("本地推理未返回答案，请检查模型与运行环境。")
-    return answer.split("> EOF by user")[0].strip()
+    if proc.returncode:
+        raise RuntimeError(f"本地模型异常退出（代码 {proc.returncode}）。")
+    return answer.replace("\r","").removesuffix("[end of text]").strip().lstrip("：:").strip()
+
+def quick_help(question,history):
+    q=question.strip().lower().rstrip("？?。").replace(" ","")
+    last=history[-2][1].lower() if len(history)>=2 else ""
+    if q in ("什么是ndvi","ndvi是什么","ndvi如何计算","ndvi公式","ndvi怎么计算","ndvi的计算公式") or (
+            "ndvi" in last and q in ("它如何计算","它怎么计算","如何计算","怎么算","公式是什么")):
+        return ("项目说明 · NDVI 是归一化植被指数。\n"
+                "NDVI = (NIR − R) / (NIR + R)，NIR 为近红外反射率，R 为红光反射率。"
+                "两者非负且分母大于零时，范围为 −1 到 1。分母为零的像素应排除。"
+                "例如近红外 0.6、红光 0.2，NDVI 为 0.5。普通 RGB 图缺少近红外波段。")
+    if q in ("如何提取建筑物","怎么提取建筑物","建筑物提取怎么用"):
+        return ("项目说明 · 打开「案例实践 → 建筑物提取」，选择模板案例或上传一幅航拍影像，"
+                "上传后选中该影像，点击「开始建筑物提取」。在最近一次分析中对照原图检查屋顶边界。"
+                "若要同时提取道路和耕地，可用「多维工作台 → 样例一」。")
+    return None
 
 def chat(context,scope):
     history=st.session_state.setdefault("dialogues",{}).setdefault(scope,[])
@@ -32,11 +49,17 @@ def chat(context,scope):
     left.caption("本地 Qwen2.5 · 可连续追问，模型参考最近三轮对话。刷新页面后会话可能清空。")
     if right.button("清空对话",disabled=not history):
         history.clear()
+        st.session_state.get("failed_questions",{}).pop(scope,None)
         st.rerun()
     if not MODEL.exists() or not EXE.exists():
         st.warning("需要先配置本地模型，项目检索和创建仍可使用。")
         return
+    pending=st.session_state.setdefault("failed_questions",{})
     question=None
+    if scope in pending:
+        st.warning(st.session_state.get("chat_failure","回答未完成")+"，可以重试或发送新问题。")
+        st.text(pending[scope])
+        if st.button("重试上一条"):question=pending[scope]
     if not history:
         st.subheader("想了解什么？")
         suggestions=["如何判断建筑漏检？","双期影像如何准备？","作物估产需要哪些数据？"]
@@ -53,11 +76,13 @@ def chat(context,scope):
         prior="\n".join(("用户：" if r=="user" else "助手：")+v[:160] for r,v in history[-6:])
         try:
             with st.spinner("正在本机生成回答…"):
-                answer=reply(question,context+"\n近期对话："+prior)
+                answer=quick_help(question,history) or reply(question,context+"\n近期对话："+prior)
             if not answer:raise RuntimeError("没有生成有效回答。")
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as err:
-            st.error(f"本次回答未完成，请缩短问题再试。{err}")
-            return
+            pending[scope]=question
+            st.session_state["chat_failure"]=("本机推理超时" if isinstance(err,subprocess.TimeoutExpired) else str(err))
+            st.rerun()
+        pending.pop(scope,None)
         history.extend([("user",question),("assistant",answer)])
         st.rerun()
     if history:
