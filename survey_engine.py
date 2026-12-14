@@ -94,7 +94,9 @@ def crop(db,i):
     r=requests.post(API+"/images/flair",files={"image":("rgb.png",image(db,i)["preview"])},timeout=300)
     r.raise_for_status()
     mask=np.isin(np.asarray(Image.open(io.BytesIO(r.content))),[10,11])
-    return {"候选耕地像素":int(mask.sum()),"模型":"FLAIR-INC 10+11"},png(mask.astype("uint8")*255)
+    from cropland_check import assess
+    stats,mask=assess(image(db,i),mask)
+    return stats,png(mask.astype("uint8")*255)
 def run(job):
     with closing(connect()) as db, db:
         claimed=db.execute("UPDATE runs SET status='运行中' WHERE id=? AND status='排队'",(job,))
