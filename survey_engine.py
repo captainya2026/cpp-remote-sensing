@@ -33,14 +33,17 @@ def png(a):
     stream=io.BytesIO()
     Image.fromarray(a).save(stream,format="PNG")
     return stream.getvalue()
+MIXED='Ames 城乡交界'
+
 def download(db,area,date):
-    bounds=AREAS[area]
+    bounds='-93.681,42.032,-93.658,42.049' if area==MIXED else AREAS[area]
+    size='1536x1152' if area==MIXED else '512x512'
     scene=PRODUCTS[date]
     product=scene+"-"+area
     query="SELECT image FROM products WHERE source='NAIP' AND product=?"
     row=db.execute(query,(product,)).fetchone()
     if row:return row[0]
-    url=f"https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/{bounds}/512x512.tif?collection=naip&item={scene}&assets=image"
+    url=f"https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/{bounds}/{size}.tif?collection=naip&item={scene}&assets=image"
     r=requests.get(url,timeout=60)
     r.raise_for_status()
     with MemoryFile(r.content) as mem,mem.open() as src:
