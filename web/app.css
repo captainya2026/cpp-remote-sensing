@@ -159,3 +159,15 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
   .module-frame {height:80dvh;}
 }
 @media(pointer:coarse) {#images button {min-height:2.6rem;}}
+
+.rail nav > .primary-page {
+  display:flex; align-items:center; gap:.52rem; padding:.72rem .45rem;
+  color:var(--ink); font-size:.94rem; font-weight:650;
+  border-bottom:1px solid var(--line);
+}
+.rail nav > .primary-page::before {
+  content:""; width:.52rem; height:.52rem; border:2px solid var(--accent);
+  border-radius:2px; box-sizing:border-box;
+}
+.rail nav > .primary-page[aria-current] {color:#005c5a;}
+.rail nav > .primary-page[aria-current]::before {background:var(--accent);}
