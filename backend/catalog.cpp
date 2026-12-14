@@ -125,7 +125,7 @@ class Catalog {
 public:
     explicit Catalog(httplib::Server::Handler handler) : analyze(std::move(handler)) {
         storage.exec(
-            "PRAGMA foreign_keys=ON;"
+            "PRAGMA busy_timeout=5000;PRAGMA foreign_keys=ON;"
             "CREATE TABLE IF NOT EXISTS surveys(id TEXT PRIMARY KEY, record TEXT NOT NULL, review TEXT NOT NULL);"
             "CREATE TABLE IF NOT EXISTS images("
             "id INTEGER PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL, captured TEXT NOT NULL,"

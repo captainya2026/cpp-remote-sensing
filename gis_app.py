@@ -19,7 +19,7 @@ API = "http://127.0.0.1:8080"
 MODES = {"fence":"按保护区核查建筑掩膜","import":"多波段影像导入","reports":"专题成果","assets":"样区与参考资料","ecology":"生态指数与地块统计","quality":"掩膜质检","roads":"道路与阻断模拟","review":"图斑复核","benchmark":"并行性能实验","pair":"双期空间对齐","scenes":"卫星场景窗口分类"}
 st.set_page_config(page_title="遥感专题分析",layout="wide")
 mode = st.query_params.get("mode","assets")
-if mode in ("downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
+if mode in ("building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
     @st.cache_resource
     def resume_surveys():
@@ -82,28 +82,7 @@ def mask_from_file(label):
 def stats(mask,ref):
     tp=np.sum(mask & ref);fp=np.sum(mask & ~ref);fn=np.sum(~mask & ref)
     return {key:round(tp/d,4) if d else None for key,d in [("IoU",tp+fp+fn),("Precision",tp+fp),("Recall",tp+fn)]}
-@st.cache_resource
-def road_model():
-    import onnxruntime as ort
-    opts=ort.SessionOptions()
-    opts.intra_op_num_threads=4
-    return ort.InferenceSession(str(ROOT/"models/deepness-roads.onnx"),opts,providers=["CPUExecutionProvider"])
-
-@st.cache_data(max_entries=3,show_spinner="正在计算道路范围…")
-def extract_roads(preview):
-    img=np.asarray(Image.open(io.BytesIO(preview)).convert("RGB"))
-    h,w=img.shape[:2]
-    padded=np.pad(img,((32,512),(32,512),(0,0)),mode="edge")
-    mask=np.zeros((h,w),dtype=bool)
-    net=road_model()
-    for y in range(0,h,448):
-        for x in range(0,w,448):
-            tile=padded[y:y+512,x:x+512].transpose(2,0,1)[None].astype("float32")/255
-            scores=net.run(None,{net.get_inputs()[0].name:tile})[0][0]
-            hh=min(h-y,448);ww=min(w-x,448)
-            labels=scores[1]>scores[0]
-            mask[y:y+hh,x:x+ww]=labels[32:32+hh,32:32+ww]
-    return mask
+from road_core import extract_roads
 
 def route(grid,start,end):
     from collections import deque

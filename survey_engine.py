@@ -110,6 +110,11 @@ def run(job):
             if row["kind"]=="下载":result={"入库影像":download(db,*args)}
             elif row["kind"]=="变化监测":result,blob=changes(db,*args)
             elif row["kind"]=="耕地提取":result,blob=crop(db,*args)
+            elif row["kind"]=="道路提取":
+                from road_core import extract_roads
+                mask=extract_roads(image(db,args[0])["preview"])
+                blob=png(mask.astype("uint8")*255)
+                result={"候选道路像素":int(mask.sum())}
             else:result=predict(db,row["kind"],*args)
             status="完成"
         except Exception as exc:

@@ -21,7 +21,10 @@ def panel(mode):
             st.code(engine.PRODUCTS[date])
             launch("下载",[area,date])
             return
-        if mode in ["jobs","layers"]:
+        if mode=="layers":
+            from case_view import layers
+            return layers(db,items)
+        if mode=="jobs":
             if mode=="jobs":st.button("刷新进度")
             records=[dict(r) for r in db.execute("SELECT id,kind,params,status,detail,code FROM runs ORDER BY id DESC")]
             if mode=="jobs":
@@ -43,7 +46,6 @@ def panel(mode):
                                 engine.requests.delete(url,timeout=10).raise_for_status()
                                 st.rerun()
             for r in records:
-                if mode=="layers" and r["status"]!="完成":continue
                 number=r["code"] or f"S{r['id']}"
                 with st.expander(f"{number} · {r['kind']} · {r['status']}"):
                     st.write("输入",r["params"])
@@ -61,13 +63,6 @@ def panel(mode):
                             if st.button("删除",key=f"del{r['id']}"):
                                 with db:db.execute("DELETE FROM runs WHERE id=?",(r["id"],))
                                 st.rerun()
-                    else:
-                        st.json(json.loads(r["detail"]))
-                        result=db.execute("SELECT result FROM runs WHERE id=?",(r["id"],)).fetchone()
-                        r["result"]=result[0] if result else None
-                        if r["result"]:
-                            st.image(r["result"])
-                            st.download_button("导出 PNG",r["result"],f"S{r['id']}.png")
             return
         if mode=="samples":
             kind=st.selectbox("案例",types)
@@ -121,8 +116,8 @@ def panel(mode):
         if mode in ("crop-type","yield"):
             kind=types[4 if mode=="crop-type" else 5]
             from practice import practice
-            practice(mode,db)
-            if mode=="yield":
+            selection=practice(mode,db)
+            if selection=="模板案例" and mode=="yield":
                 with st.expander("公开田间试验 · AGIcam 春小麦"):
                     raw=st.file_uploader("Spring_wheat_data.csv · Zenodo 17970104",type=["csv"])
                     if raw and st.button("按品种留出评估"):
@@ -131,15 +126,11 @@ def panel(mode):
                         with db:
                             db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",("小麦估产验证","AGIcam 2022","完成",json.dumps(result,ensure_ascii=False)))
                         st.json(result)
+            if selection=="模板案例":return
             candidates={r["id"]:json.loads(r["meta"]) for r in db.execute("SELECT * FROM samples WHERE kind=?",(kind,))}
             if not candidates:return
             target=st.selectbox("预测样本",list(candidates),format_func=lambda i:f"{i} · 地块 {candidates[i]['plot']}")
             launch(kind,[target])
             return
-        if not items:st.info("暂无影像");return
-        if mode=="cropland":
-            st.write("教学口径为农业用地和翻耕地。排除葡萄园。休耕地只在模型判为上述两类时计入，无法单独识别休耕状态。")
-            launch("耕地提取",[st.selectbox("航拍影像",list(items),format_func=describe)])
-        if mode=="changes":
-            st.caption("比较两期有空间参考的原始影像，仅统计共同有效区域。")
-            launch("变化监测",[st.selectbox(k,list(items),format_func=describe) for k in ["前期","后期"]])
+        from case_view import workspace
+        workspace(mode,db,items,describe)
