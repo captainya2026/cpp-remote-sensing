@@ -11,7 +11,7 @@ from rasterio.warp import transform_geom
 ROOT=Path(__file__).parent
 API="http://127.0.0.1:8080/api"
 PRODUCTS={"2021-08-18":"ia_m_4209359_se_15_060_20210818","2023-09-02":"ia_m_4209359_se_15_030_20230902_20240104","2025-08-13":"ia_m_4209359_se_15_060_20250813"}
-AREAS={"Ames A":"-93.650,42.020,-93.646,42.023","Ames B":"-93.646,42.020,-93.642,42.023"}
+AREAS={"Ames 农田候选区":"-93.678,42.016,-93.674,42.019","Ames A":"-93.650,42.020,-93.646,42.023","Ames B":"-93.646,42.020,-93.642,42.023"}
 def connect():
     db=sqlite3.connect(ROOT/"data/catalog.sqlite3",timeout=15)
     db.row_factory=sqlite3.Row
@@ -113,3 +113,44 @@ def enqueue(db,kind,args):
         i=db.execute("INSERT INTO runs(kind,params,status) VALUES(?,?,'排队')",(kind,json.dumps(args,ensure_ascii=False))).lastrowid
     threading.Thread(target=run,args=( i,),daemon=True).start()
     return i
+def features(db,meta):
+    days=[]
+    values=[]
+    for i in meta["ids"]:
+        row=image(db,i)
+        date=datetime.date.fromisoformat(row["captured"])
+        if date.year!=meta["year"]:raise ValueError("请使用同一年内的生长季影像")
+        with MemoryFile(row["original"]) as m,m.open() as ds:
+            red,nir=meta["bands"]
+            if red==nir or max(red,nir)>ds.count:raise ValueError("红光与近红外波段选择无效")
+            region=geometry_mask([transform_geom("EPSG:4326",ds.crs,g) for g in meta["geometry"]],ds.shape,ds.transform,invert=True)
+            a,b=ds.read([red,nir],masked=True).astype("float32").filled(np.nan)
+            valid=region & np.isfinite(a+b) & ((a+b)>0)
+            if valid.any():
+                days.append(date.timetuple().tm_yday)
+                values.append(float(np.median((b[valid]-a[valid])/(b[valid]+a[valid]))))
+    if len(set(days))<3:raise ValueError("至少需要三个有效观测日期")
+    order=np.argsort(days)
+    series=np.interp(np.linspace(min(days),max(days),6),np.array(days)[order],np.array(values)[order])
+    return series.tolist()
+
+def predict(db,kind,target):
+    import hashlib
+    rows={r["id"]:json.loads(r["meta"]) for r in db.execute("SELECT id,meta FROM samples WHERE kind=?",(kind,))}
+    t=rows[target]
+    training={i:r for i,r in rows.items() if r["plot"]!=t["plot"] and r["season"]==t["season"] and r["bands"]==t["bands"] and r["label"] and (kind=="作物分类" or r["crop"]==t["crop"])}
+    version=hashlib.sha256(json.dumps(training,sort_keys=True).encode()).hexdigest()[:12]
+    result={"地块":t["plot"],"年份":t["year"],"季次":t["season"],"训练样本":list(training),"版本":version}
+    if kind=="作物分类":
+        labels=sorted(set(r["label"] for r in training.values()))
+        if len(labels)<2:raise ValueError("排除目标地块后需要至少两类调查样本")
+        centers=[np.mean([r["series"] for r in training.values() if r["label"]==k],axis=0) for k in labels]
+        result.update(模型="NDVI 六期最近类中心 v1",作物=labels[np.argmin(np.linalg.norm(np.array(centers)-t["series"],axis=1))])
+    else:
+        if len(training)<4:raise ValueError("需要至少四份其他地块的同作物实测单产")
+        def design(r):return [1,np.mean(r["series"]),max(r["series"])]
+        x=np.asarray([design(r) for r in training.values()])
+        if np.linalg.matrix_rank(x)<3:raise ValueError("样本特征差异不足")
+        coef=np.linalg.lstsq(x,[r["label"] for r in training.values()],rcond=None)[0]
+        result.update(模型="NDVI 均值和峰值线性回归 v1",作物=t["crop"],单产=float(design(t)@coef),单位="kg/ha",系数=coef.tolist())
+    return result

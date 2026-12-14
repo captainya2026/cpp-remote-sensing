@@ -19,6 +19,13 @@ API = "http://127.0.0.1:8080"
 MODES = {"fence":"按保护区核查建筑掩膜","import":"多波段影像导入","reports":"专题成果","assets":"样区与参考资料","ecology":"生态指数与地块统计","quality":"掩膜质检","roads":"道路与阻断模拟","review":"图斑复核","benchmark":"并行性能实验","pair":"双期空间对齐","scenes":"卫星场景窗口分类"}
 st.set_page_config(page_title="遥感专题分析",layout="wide")
 mode = st.query_params.get("mode","assets")
+if mode in ("downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
+    from survey_panel import panel
+    try:
+        panel(mode)
+    except Exception as error:
+        st.error(str(error))
+    st.stop()
 if mode not in MODES: mode="assets"
 st.title(MODES[mode])
 if st.query_params.get("embed") != "true":
