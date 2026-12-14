@@ -20,19 +20,34 @@ def panel(mode):
             date=st.selectbox("采集日期",list(engine.PRODUCTS))
             st.code(engine.PRODUCTS[date])
             launch("下载",[area,date])
+            st.button("刷新下载进度")
+            for r in db.execute("SELECT id,params,status,detail FROM runs WHERE kind='下载' ORDER BY id DESC LIMIT 10"):
+                label=" · ".join(json.loads(r["params"]))
+                with st.expander(f"下载 S{r['id']} · {label} · {r['status']}"):
+                    if r["detail"]:st.write(json.loads(r["detail"]))
+                    if r["status"] in ("完成","失败") and st.button("移除下载记录，保留影像",key=f"drop-download-{r['id']}"):
+                        with db:db.execute("DELETE FROM runs WHERE id=? AND kind='下载'",(r["id"],))
+                        st.rerun()
             return
         if mode=="layers":
             from case_view import layers
             return layers(db,items)
         if mode=="jobs":
-            if mode=="jobs":st.button("刷新进度")
-            records=[dict(r) for r in db.execute("SELECT id,kind,params,status,detail,code FROM runs ORDER BY id DESC")]
-            if mode=="jobs":
+            st.caption("仅显示六项案例的分析记录。下载及中间步骤已隐藏。")
+            st.button("刷新进度")
+            names=types+["公开分类实验","自有影像分类","自有影像估产","大麦跨年估产","小麦估产验证"]
+            marks=",".join("?" for _ in names)
+            records=[dict(r) for r in db.execute(f"SELECT id,kind,params,status,detail,code FROM runs WHERE kind IN ({marks}) ORDER BY id DESC",names)]
+            building_ids=set()
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='building_cases'").fetchone():
+                building_ids={r[0] for r in db.execute("SELECT task FROM building_cases")}
+            if building_ids:
                 for t in engine.requests.get(engine.API+"/tasks",timeout=10).json():
+                    if t["task_id"] not in building_ids or t["requested_threshold"]!="buildings":continue
                     code=t.get("code") or str(t["task_id"])
                     state={"running":"运行中","queued":"排队","completed":"完成","failed":"失败"}[t["state"]]
-                    with st.expander(f"{code} · {t['name']} · {state}"):
-                        st.write("类型", "建筑提取" if t["requested_threshold"]=="buildings" else "阈值处理","输入影像",t["image_id"])
+                    with st.expander(f"{code} · 建筑物提取 · {t['name']} · {state}"):
+                        st.write("类型", "建筑物提取","输入影像",t["image_id"])
                         if t.get("result_url"):st.write("结果编号",t["task_id"])
                         if t["error"]:st.error(t["error"])
                         url=engine.API+"/tasks/"+str(t["task_id"])
@@ -41,10 +56,11 @@ def panel(mode):
                             resp=engine.requests.patch(url+"/code",files={"code":(None,new.strip())},timeout=10)
                             resp.raise_for_status()
                             st.rerun()
-                        if state!="运行中" and st.checkbox("确认删除记录及结果",key=url+"confirm"):
+                        if state in ("完成","失败") and st.checkbox("确认删除记录及结果",key=url+"confirm"):
                             if st.button("删除",key=url+"del"):
                                 engine.requests.delete(url,timeout=10).raise_for_status()
                                 st.rerun()
+            if not records and not building_ids:st.info("目前没有案例分析记录")
             for r in records:
                 number=r["code"] or f"S{r['id']}"
                 with st.expander(f"{number} · {r['kind']} · {r['status']}"):
