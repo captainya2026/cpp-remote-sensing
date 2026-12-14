@@ -26,12 +26,51 @@ def reply(question,context):
     if proc.returncode or not answer:raise RuntimeError("本地推理未返回答案，请检查模型与运行环境。")
     return answer.split("> EOF by user")[0].strip()
 
+def chat(context,scope):
+    history=st.session_state.setdefault("dialogues",{}).setdefault(scope,[])
+    left,right=st.columns([4,1])
+    left.caption("本地 Qwen2.5 · 可连续追问，模型参考最近三轮对话。刷新页面后会话可能清空。")
+    if right.button("清空对话",disabled=not history):
+        history.clear()
+        st.rerun()
+    if not MODEL.exists() or not EXE.exists():
+        st.warning("需要先配置本地模型，项目检索和创建仍可使用。")
+        return
+    question=None
+    if not history:
+        st.subheader("想了解什么？")
+        suggestions=["如何判断建筑漏检？","双期影像如何准备？","作物估产需要哪些数据？"]
+        if context:suggestions=["这个项目识别到了什么？","哪些结果需要复核？"]
+        with st.container(horizontal=True):
+            for tip in suggestions:
+                if st.button(tip):question=tip
+    for role,text in history:
+        with st.chat_message(role):st.text(text)
+    prompt=st.chat_input("输入问题，按回车发送",max_chars=480)
+    question=prompt or question
+    if question:
+        with st.chat_message("user"):st.text(question)
+        prior="\n".join(("用户：" if r=="user" else "助手：")+v[:160] for r,v in history[-6:])
+        try:
+            with st.spinner("正在本机生成回答…"):
+                answer=reply(question,context+"\n近期对话："+prior)
+            if not answer:raise RuntimeError("没有生成有效回答。")
+        except (OSError,RuntimeError,subprocess.TimeoutExpired) as err:
+            st.error(f"本次回答未完成，请缩短问题再试。{err}")
+            return
+        history.extend([("user",question),("assistant",answer)])
+        st.rerun()
+    if history:
+        log="\n\n".join(("我：" if r=="user" else "助手：")+v for r,v in history)
+        st.download_button("导出对话",log,"conversation.txt")
+
+
 def assistant(db,items,describe):
     from studio import projects,submit,read,COLORS
-    st.caption("本机检索与推理 · Qwen2.5 0.5B · 仅在确认后创建任务")
-    mode=st.radio("工作方式",["查找项目","从零创建"],horizontal=True)
-    context=""
-    if mode=="查找项目":
+    mode=st.segmented_control("助手模式",["自由问答","项目问答","创建项目"],default="自由问答")
+    if not mode or mode=="自由问答":
+        return chat("","general")
+    if mode=="项目问答":
         key=st.text_input("搜索项目、影像、样区或编号",placeholder="例如 艾姆斯、P1、Ames").strip().casefold()
         matches={}
         for p in projects(db):
@@ -58,11 +97,14 @@ def assistant(db,items,describe):
             context="；".join(lines)
             for line in lines:st.write(line)
             st.caption("以上为模型候选，可能漏检或误检，不能代替实地调查。")
+            return chat(title+"；"+context,"project-"+str(p["id"]))
+        return
+    st.caption("按需求推荐单图任务。确认后才会创建项目。")
     goal=st.text_area("希望解决什么问题？",max_chars=420,placeholder="例如 统计村庄周围建筑和耕地的分布，叠加道路")
     if not goal.strip():return
     terms={"建筑物提取":["建筑","村庄","房屋","屋顶"],"耕地提取":["田","耕地","农业"],"道路提取":["道路","路网","公路"]}
     recommended=[k for k,words in terms.items() if any(w in goal for w in words)]
-    if mode=="从零创建":
+    if mode=="创建项目":
         st.subheader("确认执行方案")
         st.caption("选定一张影像与分析项，运行后逐层核对结果。作物分类、估产和变化监测需额外数据，不能用单图完成。")
         kinds=st.multiselect("单图可执行任务",list(COLORS),default=recommended,key="plan"+goal)
@@ -73,14 +115,4 @@ def assistant(db,items,describe):
             import survey_engine as e
             pid=submit(db,name.strip(),i or e.download(db,e.MIXED,"2021-08-18"),kinds)
             st.success(f"已创建 P{pid}，可在多维工作台查看。")
-    if not MODEL.exists() or not EXE.exists():
-        st.info("本地语言模型未配置，检索和任务创建仍可用。")
-        return
-    if st.button("请助手分析",type="primary"):
-        with st.spinner("正在本机生成建议…"):
-            st.session_state["answer"]=(goal,context,reply(goal,context))
-    last=st.session_state.get("answer")
-    if last and last[:2]==(goal,context):
-        st.caption("模型建议需人工核实，以实际任务输出为准。")
-        st.text(last[2])
-        st.download_button("保存建议",last[2],"plan.txt")
+    chat(goal+"；"+context,"plan-"+goal)
