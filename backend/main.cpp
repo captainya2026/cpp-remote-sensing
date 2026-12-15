@@ -2,6 +2,8 @@
 #include <httplib.h>
 #include <iostream>
 
+void register_workbench(httplib::Server&);
+
 int main() {
     constexpr char host[] = "127.0.0.1";
     constexpr int port = 8080;
@@ -21,6 +23,7 @@ int main() {
 
     try {
         register_routes(server);
+        register_workbench(server);
     } catch (const std::exception& error) {
         std::cerr << "Could not initialize backend: " << error.what() << '\n';
         return 1;

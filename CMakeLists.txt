@@ -4,6 +4,7 @@ project(RemoteSensingPlatform LANGUAGES CXX)
 add_executable(remote_backend
     backend/mask_analysis.cpp
     backend/main.cpp
+    backend/workbench.cpp
     backend/routes.cpp
     backend/catalog.cpp
 )
@@ -18,7 +19,7 @@ target_compile_definitions(remote_backend PRIVATE
 set_target_properties(remote_backend PROPERTIES CXX_EXTENSIONS OFF)
 target_include_directories(remote_backend SYSTEM PRIVATE third_party/cpp-httplib)
 if(MSVC)
-    target_compile_options(remote_backend PRIVATE /EHsc)
+    target_compile_options(remote_backend PRIVATE /EHsc /utf-8 /bigobj)
 endif()
 if(WIN32)
     target_link_libraries(remote_backend PRIVATE ws2_32 winsqlite3)
@@ -38,4 +39,15 @@ if(WIN32 AND TARGET opencv_world)
             "$<TARGET_FILE:opencv_world>" "$<TARGET_FILE_DIR:remote_backend>"
         VERBATIM
     )
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(survey_test EXCLUDE_FROM_ALL tests/survey_test.cpp)
+    target_compile_features(survey_test PRIVATE cxx_std_17)
+    target_link_libraries(survey_test PRIVATE opencv_core opencv_imgproc)
+    if(MSVC)
+        target_compile_options(survey_test PRIVATE /utf-8)
+    endif()
+    add_test(NAME survey_algorithms COMMAND survey_test)
 endif()

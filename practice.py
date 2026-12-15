@@ -63,21 +63,7 @@ def classification(db):
     st.write(f"{key} 有 {matrix.loc[key].sum()} 个测试样本，其中 {errors.sum()} 个误判。最常混淆为 {errors.idxmax()}，共 {errors.max()} 个。")
     st.download_button("下载混淆矩阵",matrix.to_csv().encode("utf-8-sig"),"confusion.csv")
 
-def own(mode,db):
-    is_crop=mode=="crop-type"
-    st.subheader("我的地块 · 多期影像分析")
-    st.caption("上传同一生长季至少 3 期已校正的多波段 GeoTIFF，文件名以 YYYY-MM-DD 开头。边界使用 WGS84 GeoJSON，属性 plot 为唯一地块编号。留空目标地块的标签。")
-    files=st.file_uploader("选择多期影像",type=["tif","tiff"],accept_multiple_files=True)
-    polygons=st.file_uploader("地块边界",type=["geojson","json"])
-    labels=st.file_uploader("地块调查 CSV",type="csv",key="survey_labels")
-    st.download_button("下载调查表模板","plot,crop,yield_kg_ha\nA,,\nB,,\n","labels.csv")
-    red=st.number_input("红光波段",1,100,3)
-    nir=st.number_input("近红外波段",1,100,4)
-    joint=mode=="joint"
-    if joint:
-        st.caption("填写至少两种作物，每类推荐至少 4 个有实测单产的地块。待测地块的 crop 和 yield_kg_ha 均留空。")
-        if not st.checkbox("同时计算分类与单产"):return
-    elif not st.button("分析上传影像"):return
+def read_series(files,polygons,labels,red,nir):
     if len(files)<3 or not polygons or not labels or red==nir:raise ValueError("请补全输入，并指定不同的红光和近红外波段")
     data=pd.read_csv(labels,dtype={"plot":str}).set_index("plot",verify_integrity=True)
     geo=json.loads(polygons.getvalue())["features"]
@@ -97,6 +83,24 @@ def own(mode,db):
                 if not valid.any():raise ValueError(f"{day} 地块 {key} 缺少观测，请检查影像范围及无效值")
                 series[day][key]=float(np.median((b[valid]-a[valid])/(a[valid]+b[valid])))
     x=pd.DataFrame(series).loc[data.index]
+    return x,data
+
+def own(mode,db):
+    is_crop=mode=="crop-type"
+    st.subheader("我的地块 · 多期影像分析")
+    st.caption("上传同一生长季至少 3 期已校正的多波段 GeoTIFF，文件名以 YYYY-MM-DD 开头。边界使用 WGS84 GeoJSON，属性 plot 为唯一地块编号。留空目标地块的标签。")
+    files=st.file_uploader("选择多期影像",type=["tif","tiff"],accept_multiple_files=True)
+    polygons=st.file_uploader("地块边界",type=["geojson","json"])
+    labels=st.file_uploader("地块调查 CSV",type="csv",key="survey_labels")
+    st.download_button("下载调查表模板","plot,crop,yield_kg_ha\nA,,\nB,,\n","labels.csv")
+    red=st.number_input("红光波段",1,100,3)
+    nir=st.number_input("近红外波段",1,100,4)
+    joint=mode=="joint"
+    if joint:
+        st.caption("填写至少两种作物，每类推荐至少 4 个有实测单产的地块。待测地块的 crop 和 yield_kg_ha 均留空。")
+        if not st.checkbox("同时计算分类与单产"):return
+    elif not st.button("分析上传影像"):return
+    x,data=read_series(files,polygons,labels,red,nir)
     if joint:
         from joint_farm import show
         return show(db,x,data,None,"联合分析 · "+", ".join(f.name for f in files))
