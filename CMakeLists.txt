@@ -5,7 +5,6 @@ add_executable(remote_backend
     backend/mask_analysis.cpp
     backend/main.cpp
     backend/experiments.cpp
-    backend/workbench.cpp
     backend/routes.cpp
     backend/catalog.cpp
 )

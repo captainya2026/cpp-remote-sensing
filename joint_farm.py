@@ -56,16 +56,18 @@ def analyze(x,data):
     y=pd.to_numeric(data.yield_kg_ha,errors="raise")
     features=pd.DataFrame({"bias":1.,"avg":x.mean(axis=1),"peak":x.max(axis=1)})
     result=pd.Series(np.nan,index=target.index)
+    models={}
     for label in pred.unique():
         train=crop.eq(label).fillna(False)&y.notna()&(y>=0)
         if train.sum()<4 or np.linalg.matrix_rank(features[train])<3:continue
         coef=np.linalg.lstsq(features[train],y[train].astype(float),rcond=None)[0]
+        models[label]=coef
         ids=pred.index[pred==label]
         result.loc[ids]=features.loc[ids].to_numpy()@coef
-    return pred,result.where(result>=0)
+    return pred,result.where(result>=0),models,pd.DataFrame(dist,index=target.index,columns=centers.index)
 
 def show(db,x,data,truth,source):
-    pred,y=analyze(x,data)
+    pred,y,models,dist=analyze(x,data)
     category=pred.to_frame("预测作物")
     output=pd.DataFrame({"预测作物":pred,"预测单产 (kg/ha)":y.round(1)})
     if truth is not None:
@@ -75,6 +77,11 @@ def show(db,x,data,truth,source):
     st.caption(f"共 {len(x)} 个地块，以下两项分析使用相同的 {len(pred)} 个待测地块。")
     st.line_chart(x.loc[pred.index].T)
     st.subheader("作物分类")
+    selected=st.selectbox("选择地块查看推算过程",list(pred.index))
+    label=pred.loc[selected]
+    nearest=dist.loc[selected].sort_values()
+    st.write(f"{selected} 与 {label} 的平均曲线距离最小（{nearest.iloc[0]:.3f}），其次是 {nearest.index[1]}（{nearest.iloc[1]:.3f}）。距离差越小，越需要核对实地标签。")
+    st.latex(r"d_c=\sqrt{\sum_t (NDVI_t-\mu_{c,t})^2}")
     st.caption("比较每块田的 NDVI 曲线与各类训练样本的平均曲线。")
     if truth is not None:st.metric("留出地块准确率",f"{(pred==ref.crop).mean():.1%}")
     st.dataframe(category)
@@ -82,6 +89,15 @@ def show(db,x,data,truth,source):
     st.divider()
     st.subheader("作物估产")
     st.caption("按预测作物分别拟合 NDVI 均值、峰值与实测单产的线性回归。")
+    if label in models:
+        b,m,p=models[label]
+        row=x.loc[selected]
+        st.write(f"{label}回归模型 · 预测单产 = {b:.2f} {m:+.2f} × NDVI 均值 {p:+.2f} × NDVI 峰值")
+        if pd.notna(y.loc[selected]):
+            st.write(f"{selected} 的均值为 {row.mean():.3f}，峰值为 {row.max():.3f}，估算单产 {y.loc[selected]:,.1f} kg/ha。")
+            if truth is not None:
+                observed=truth.loc[selected,"yield_kg_ha"]
+                st.caption(f"实测 {observed:,.1f} kg/ha，预测偏差 {y.loc[selected]-observed:+,.1f} kg/ha。样本仅含两类小麦，请勿直接外推。")
     if y.isna().any():st.warning("空值表示该类有效实测地块不足 4 个、特征不足或预测为负。")
     if truth is not None and y.notna().any():
         st.metric("平均绝对误差",f"{(y-ref.yield_kg_ha).abs().mean():.1f} kg/ha")
@@ -96,7 +112,6 @@ def show(db,x,data,truth,source):
         st.success("已保存两条案例记录")
 
 def joint(db):
-    st.link_button("C++ 分类与估产模型对比报告","http://127.0.0.1:8080/survey/farm")
     mode=st.radio("共用数据",["模板案例","上传自己的影像"],horizontal=True)
     if mode=="模板案例":
         st.caption("春小麦与冬小麦 · [AGIcam 2022](https://zenodo.org/records/17970104) · CC BY 4.0。使用田间传感器数据，按品种留出测试。6 月 5 日起每周取中位数，保留至少六周的地块并插值补齐。")

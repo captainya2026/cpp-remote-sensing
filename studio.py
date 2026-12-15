@@ -77,6 +77,8 @@ def display(db,p):
             if st.checkbox("显示"+k,True,key=f"{pid}{k}"):
                 overlay.paste(color,(0,0,*base.size),mask)
             st.image(Image.composite(Image.blend(base,Image.new("RGB",base.size,color),0.75),base,mask),caption=k+" · 独立图层",width="stretch")
+            from interpretation import explain
+            explain(k,mask,base)
             with st.expander(k+"统计与掩膜下载",expanded=False):
                 st.table([{"指标":key,"取值":str(v)} for key,v in json.loads(row["detail"]).items()])
                 st.download_button("下载掩膜",row["result"],f"{pid}-{k}.png",key=f"dl{pid}{k}")
@@ -96,7 +98,6 @@ def display(db,p):
         if experiment=="道路与通断模拟":
             if road_blob:road_lab(base,road_blob,pid)
             else:st.info("该项目没有道路结果。")
-        st.link_button("空间调查与精度报告",f"http://127.0.0.1:8080/survey?project={pid}")
     if active:
         @st.fragment(run_every=3)
         def progress():

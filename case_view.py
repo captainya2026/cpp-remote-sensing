@@ -12,6 +12,7 @@ def render(db,kind,row):
     for col,r in zip(st.columns(len(ids)),images):
         if r:col.image(r["preview"],caption=r["name"],width=300)
     mask=Image.open(io.BytesIO(row["result"])).convert("RGB")
+    raw=mask
     change=kind=="变化监测"
     st.caption("橙色新增 · 蓝色减少 · 绿色共有" if change else "青色为提取区域，单独查看时白色为前景")
     view=st.radio("显示方式",["叠加","仅结果","仅原图"],horizontal=True)
@@ -22,6 +23,8 @@ def render(db,kind,row):
         mask=Image.composite(Image.blend(base,layer,1-alpha/100),base,mask.convert("L").point(lambda p:255 if p else 0))
     st.image(mask)
     details=json.loads(row["detail"])
+    from interpretation import explain
+    explain(kind,raw,mask,details)
     if "复核提示" in details:st.warning(details.pop("复核提示"))
     st.write("　".join(f"{k}  {v}" for k,v in details.items()))
     st.download_button("下载结果 PNG",row["result"],f"{kind}-{row['id']}.png")

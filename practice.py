@@ -31,6 +31,8 @@ def barley(db):
     st.bar_chart(sub)
     err=sub["预测"]-sub["实测"]
     st.metric("本站平均绝对误差",f"{err.abs().mean():.2f} 蒲式耳/英亩")
+    worst=err.abs().idxmax()
+    st.write(f"模型直接用上一年同站同品种的单产预测下一年。本站偏差最大的是 {worst}，预测减实测为 {err.loc[worst]:+.2f} 蒲式耳/英亩。该基线未考虑天气和管理差异。")
     st.dataframe(sub.assign(预测偏差=err))
     st.download_button("下载全部试验站对照表",data.to_csv(index=False).encode("utf-8-sig"),"barley.csv")
     if st.button("归档本站估产对照"):
@@ -56,6 +58,7 @@ def classification(db):
     matrix=pd.DataFrame(result["matrix"],index=labels,columns=labels)
     st.metric("留出样本准确率",f"{result['accuracy']:.2%}")
     st.bar_chart(pd.DataFrame({"各类召回率 (%)":100*np.diag(matrix)/matrix.sum(axis=1)}))
+    st.caption("最近质心分类按两期光学特征与各类中心的距离判别。召回率 = 正确识别数 ÷ 该类调查总数。")
     st.caption("行是调查类别，列是模型预测。对角线表示正确分类。")
     st.dataframe(matrix)
     key=st.selectbox("检查一类作物",labels)
