@@ -3,7 +3,6 @@
 #include <iostream>
 
 void register_experiments(httplib::Server&);
-void register_workbench(httplib::Server&);
 
 int main() {
     constexpr char host[] = "127.0.0.1";
@@ -24,7 +23,6 @@ int main() {
 
     try {
         register_routes(server);
-        register_workbench(server);
         register_experiments(server);
     } catch (const std::exception& error) {
         std::cerr << "Could not initialize backend: " << error.what() << '\n';
