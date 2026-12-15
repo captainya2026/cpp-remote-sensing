@@ -4,6 +4,7 @@ project(RemoteSensingPlatform LANGUAGES CXX)
 add_executable(remote_backend
     backend/mask_analysis.cpp
     backend/main.cpp
+    backend/experiments.cpp
     backend/workbench.cpp
     backend/routes.cpp
     backend/catalog.cpp
@@ -43,7 +44,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(survey_test EXCLUDE_FROM_ALL tests/survey_test.cpp)
+    add_executable(survey_test tests/survey_test.cpp)
+    add_executable(experiments_test tests/experiments_test.cpp)
+    target_compile_features(experiments_test PRIVATE cxx_std_17)
+    target_link_libraries(experiments_test PRIVATE opencv_core opencv_imgproc)
+    if(MSVC)
+        target_compile_options(experiments_test PRIVATE /utf-8)
+    endif()
+    add_test(NAME parallel_and_graph COMMAND experiments_test)
     target_compile_features(survey_test PRIVATE cxx_std_17)
     target_link_libraries(survey_test PRIVATE opencv_core opencv_imgproc)
     if(MSVC)
