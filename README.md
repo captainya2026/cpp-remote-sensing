@@ -26,3 +26,18 @@ Windows 单机课程项目。C++17 服务负责影像目录、SQLite 任务、Op
 
 ## 成果与复核
 从“任务与调查报告 → 全部任务与调查成果”查看任务、网页调查与 GIS 报告。网页归档以本地后台保存，打开“调查简报与归档”会将当前浏览器旧记录同步到后台。旧网页记录按输入文件名关联，目录中的改名影像可通过“全部影像”查阅。
+
+## C++ 联合工作台
+
+打开 `/studio.html`。两条主线的表单、统计表、SVG、PNG 图层和离线 HTML 报告由 `backend/workbench.cpp` 生成。原项目管理与其他专题仍使用既有界面。依赖 Windows x64、OpenCV、原有模型和 `build/gis-env`。数据适配器 `workbench_data.py` 沿用 Python 的 SQLite 项目查询、模型调度、GeoTIFF 读入、按地块取 NDVI 中位数及试验数据预处理。临时数据在请求完成后清理。请本地保存报告，后处理参数和模型对比不会覆盖已有任务结果。
+
+- 城乡空间调查使用同一网格的三张掩膜。8 邻域 BFS 过滤、封闭孔洞填充及道路闭运算后，比较冲突、斑块、窗口密度与道路距离。真值应为同网格 0/255 单通道 PNG。面积换算仅适用于已知方形像元。斑块数量不等于建筑栋数。
+- 智慧农业使用 [AGIcam 试验数据](https://zenodo.org/records/17970104) 或自有多期数据。示例按品种分组留出。最近质心、欧氏距离 KNN 和基尼决策树仅从训练集学习。回归以预测类别选择训练模型，使用均值或均值加峰值，SVD 求解。测试数量和有效对照数量可能不同，不能仅凭小样本得出跨区域结论。
+
+在完成原项目配置后运行以下检查。集成测试需要本地服务、艾姆斯样例以及已缓存或可联网下载的小麦资料。
+
+```powershell
+cmake --build build --config Release --target remote_backend survey_test
+ctest --test-dir build -C Release --output-on-failure
+& build/gis-env/Scripts/python.exe tests/check_workbench.py
+```
