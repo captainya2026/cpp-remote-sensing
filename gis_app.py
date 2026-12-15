@@ -31,7 +31,7 @@ st.markdown("""<style>
 .stApp [data-testid="stCaptionContainer"] p,.stApp [data-testid="stCaptionContainer"] {color:#496574;}
 </style>""",unsafe_allow_html=True)
 mode = st.query_params.get("mode","assets")
-if mode in ("studio","assistant","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
+if mode in ("studio","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
     @st.cache_resource
     def resume_surveys():

@@ -161,7 +161,7 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 @media(pointer:coarse) {#images button {min-height:2.6rem;}}
 
 
-/* Five peer destinations share one leading mark; only groups expand. */
+/* Peer destinations share one leading mark; only groups expand. */
 .rail nav > details { margin:0; }
 .rail nav > .primary-page,
 .rail nav > details > summary {

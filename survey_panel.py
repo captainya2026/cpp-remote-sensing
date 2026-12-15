@@ -13,9 +13,6 @@ def panel(mode):
         if mode=="studio":
             from studio import desk
             return desk(db,items,describe)
-        if mode=="assistant":
-            from local_guide import assistant
-            return assistant(db,items,describe)
         def launch(kind,args):
             if st.button("提交"+kind):
                 st.success(f"专题任务 S{engine.enqueue(db,kind,args)} 已登记")
