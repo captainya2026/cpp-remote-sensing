@@ -97,7 +97,7 @@ summary{cursor:pointer;color:var(--accent);padding:.6rem 0}
 string page(bool farm){
     string a=farm?"":" aria-current=page",b=farm?" aria-current=page":"";
     return head+"<nav><a href='/survey'"+a+">城乡空间调查</a><a href='/survey/farm'"+b+
-        ">智慧农业</a><a href='http://127.0.0.1:8501/?embed=true&amp;mode=studio'>原项目与归档管理</a></nav>"+
+        ">智慧农业</a><a href='/studio.html'>返回双案例工作台</a></nav>"+
         (farm?R"html(<h2>作物分类与单产预测</h2>
 <p>直接运行 AGIcam 春小麦与冬小麦试验，或同时上传下列三类资料。影像文件名以 YYYY-MM-DD 开头，地块边界为 WGS84，属性 plot 对应调查表编号。</p>
 <form method=post enctype=multipart/form-data>
@@ -291,6 +291,12 @@ string farmReport(const Req& r,Scratch& tmp){
 void serve(const Req& req,Res& res){
     bool farm=req.path=="/survey/farm";
     string body=page(farm);
+    if(!farm && req.method=="GET" && req.has_param("project")){
+        auto id=req.get_param_value("project");
+        auto pos=body.find("name=project");
+        if(pos!=string::npos&&!id.empty()&&id.size()<=10&&id.find_first_not_of("0123456789")==string::npos)
+            body.insert(pos,"value='"+id+"' ");
+    }
     if(req.method=="POST"){
         static mutex gate;
         unique_lock<mutex> lock(gate,try_to_lock);

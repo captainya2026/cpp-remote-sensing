@@ -63,7 +63,7 @@ def classification(db):
     st.write(f"{key} 有 {matrix.loc[key].sum()} 个测试样本，其中 {errors.sum()} 个误判。最常混淆为 {errors.idxmax()}，共 {errors.max()} 个。")
     st.download_button("下载混淆矩阵",matrix.to_csv().encode("utf-8-sig"),"confusion.csv")
 
-def read_series(files,polygons,labels,red,nir):
+def read_series(files,polygons,labels,red,nir,cpp=False):
     if len(files)<3 or not polygons or not labels or red==nir:raise ValueError("请补全输入，并指定不同的红光和近红外波段")
     data=pd.read_csv(labels,dtype={"plot":str}).set_index("plot",verify_integrity=True)
     geo=json.loads(polygons.getvalue())["features"]
@@ -76,12 +76,17 @@ def read_series(files,polygons,labels,red,nir):
         with MemoryFile(file.getvalue()) as mem,mem.open() as ds:
             if not ds.crs or ds.width*ds.height>16000000:raise ValueError("影像需要坐标系且不超过 1600 万像素")
             a,b=ds.read([red,nir],masked=True).astype("float32").filled(np.nan)
+            if cpp:
+                from analysis_lab import ndvi
+                index=ndvi(a,b)
+            else:
+                index=np.divide(b-a,b+a,out=np.full_like(a,np.nan),where=(a+b)>0)
             series[day]={}
             for key,g in plots.items():
                 mask=geometry_mask([transform_geom("EPSG:4326",ds.crs,g)],ds.shape,ds.transform,invert=True)
-                valid=mask & np.isfinite(a+b) & ((a+b)>0)
+                valid=mask & np.isfinite(index)
                 if not valid.any():raise ValueError(f"{day} 地块 {key} 缺少观测，请检查影像范围及无效值")
-                series[day][key]=float(np.median((b[valid]-a[valid])/(a[valid]+b[valid])))
+                series[day][key]=float(np.median(index[valid]))
     x=pd.DataFrame(series).loc[data.index]
     return x,data
 
@@ -100,7 +105,7 @@ def own(mode,db):
         st.caption("填写至少两种作物，每类推荐至少 4 个有实测单产的地块。待测地块的 crop 和 yield_kg_ha 均留空。")
         if not st.checkbox("同时计算分类与单产"):return
     elif not st.button("分析上传影像"):return
-    x,data=read_series(files,polygons,labels,red,nir)
+    x,data=read_series(files,polygons,labels,red,nir,cpp=joint)
     if joint:
         from joint_farm import show
         return show(db,x,data,None,"联合分析 · "+", ".join(f.name for f in files))

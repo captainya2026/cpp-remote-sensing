@@ -41,6 +41,7 @@ def display(db,p):
     st.caption(f"{src['name']}　·　{base.width} × {base.height} px")
     jobs=json.loads(p["jobs"])
     active=False
+    road_blob=None
     view=st.container()
     st.subheader("图层与分析结果")
     controls=st.container()
@@ -64,6 +65,7 @@ def display(db,p):
             if not row["result"]:
                 st.error(k+" · "+str(row["detail"]))
                 continue
+            if k=="道路提取":road_blob=row["result"]
             mask=Image.open(io.BytesIO(row["result"])).convert("L")
             if mask.size!=base.size:
                 st.warning(k+"网格尺寸不一致")
@@ -85,6 +87,16 @@ def display(db,p):
         if src["area"]==e.MIXED:
             st.warning("样例南侧住宅存在漏检，田块边缘可能误判为道路。请关闭相应图层对照原图。")
         st.download_button("导出当前合成图",e.png(np.asarray(result)),f"project-{pid}.png")
+    if not active:
+        from analysis_lab import road_lab,measure
+        st.divider()
+        st.subheader("扩展实验")
+        experiment=st.segmented_control("选择实验",["光谱与并行性能","道路与通断模拟"],key=f"lab{pid}")
+        if experiment=="光谱与并行性能":measure(src,pid)
+        if experiment=="道路与通断模拟":
+            if road_blob:road_lab(base,road_blob,pid)
+            else:st.info("该项目没有道路结果。")
+        st.link_button("空间调查与精度报告",f"http://127.0.0.1:8080/survey?project={pid}")
     if active:
         @st.fragment(run_every=3)
         def progress():

@@ -96,6 +96,7 @@ def show(db,x,data,truth,source):
         st.success("已保存两条案例记录")
 
 def joint(db):
+    st.link_button("C++ 分类与估产模型对比报告","http://127.0.0.1:8080/survey/farm")
     mode=st.radio("共用数据",["模板案例","上传自己的影像"],horizontal=True)
     if mode=="模板案例":
         st.caption("春小麦与冬小麦 · [AGIcam 2022](https://zenodo.org/records/17970104) · CC BY 4.0。使用田间传感器数据，按品种留出测试。6 月 5 日起每周取中位数，保留至少六周的地块并插值补齐。")
