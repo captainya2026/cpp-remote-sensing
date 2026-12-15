@@ -189,3 +189,15 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 }
 .rail nav > details > summary:hover {background:#e3f0f5;}
 .rail details div {margin-left:1rem;}
+
+.rail nav > details > summary span,.rail nav > a.primary-page span {display:grid;gap:.14rem;}
+.rail nav > details > summary small,.rail nav > a.primary-page small {display:block;font-weight:400;font-size:.76rem;color:#466373;}
+.rail nav > .primary-page:has(small) {display:flex;padding:.68rem .6rem;align-items:center;gap:.65rem;font-size:.94rem;}
+.rail nav details div a:has(small) {padding:.35rem .75rem;font-size:.88rem;}
+.rail + main .scope {color:var(--muted);margin:-.5rem 0 1rem;font-size:.92rem;}
+.sources {display:flex;gap:1.3rem;flex-wrap:wrap;margin:0 0 .8rem;border-bottom:1px solid #cddfe6;}
+.sources a {font-weight:600;padding:.45rem 0;text-decoration:none;color:var(--muted);font-size:.9rem;}
+.sources a[aria-current] {color:var(--accent);border-bottom:3px solid var(--accent);}
+.scope ~ .module-frame {height:calc(100dvh - 10rem);}
+.sources + .module-frame {height:calc(100dvh - 13rem);}
+@media(max-width:48rem){.rail nav > details > summary small,.rail nav > a.primary-page small{display:none}.sources{gap:.75rem}}

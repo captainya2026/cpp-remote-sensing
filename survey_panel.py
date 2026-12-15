@@ -21,7 +21,7 @@ def panel(mode):
             area=st.selectbox("教学样区",list(engine.AREAS))
             st.write("西、南、东、北边界",engine.AREAS[area])
             date=st.selectbox("采集日期",list(engine.PRODUCTS))
-            st.code(engine.PRODUCTS[date])
+            st.caption("产品编号 · "+engine.PRODUCTS[date])
             launch("下载",[area,date])
             st.button("刷新下载进度")
             for r in db.execute("SELECT id,params,status,detail FROM runs WHERE kind='下载' ORDER BY id DESC LIMIT 10"):
@@ -36,62 +36,29 @@ def panel(mode):
             from case_view import layers
             return layers(db,items)
         if mode=="jobs":
-            st.caption("仅显示六项案例的分析记录。下载及中间步骤已隐藏。")
-            st.button("刷新进度")
-            names=types+["公开分类实验","自有影像分类","自有影像估产","大麦跨年估产","小麦估产验证"]
-            marks=",".join("?" for _ in names)
-            records=[dict(r) for r in db.execute(f"SELECT id,kind,params,status,detail,code FROM runs WHERE kind IN ({marks}) ORDER BY id DESC",names)]
-            building_ids=set()
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='building_cases'").fetchone():
-                building_ids={r[0] for r in db.execute("SELECT task FROM building_cases")}
-            if building_ids:
-                for t in engine.requests.get(engine.API+"/tasks",timeout=10).json():
-                    if t["task_id"] not in building_ids or t["requested_threshold"]!="buildings":continue
-                    code=t.get("code") or str(t["task_id"])
-                    state={"running":"运行中","queued":"排队","completed":"完成","failed":"失败"}[t["state"]]
-                    with st.expander(f"{code} · 建筑物提取 · {t['name']} · {state}"):
-                        st.write("类型", "建筑物提取","输入影像",t["image_id"])
-                        if t.get("result_url"):st.write("结果编号",t["task_id"])
-                        if t["error"]:st.error(t["error"])
-                        url=engine.API+"/tasks/"+str(t["task_id"])
-                        new=st.text_input("编号",value=code,key=url)
-                        if st.button("保存编号",key=url+"edit"):
-                            resp=engine.requests.patch(url+"/code",files={"code":(None,new.strip())},timeout=10)
-                            resp.raise_for_status()
-                            st.rerun()
-                        if state in ("完成","失败") and st.checkbox("确认删除记录及结果",key=url+"confirm"):
-                            if st.button("删除",key=url+"del"):
-                                engine.requests.delete(url,timeout=10).raise_for_status()
-                                st.rerun()
-            if not records and not building_ids:st.info("目前没有案例分析记录")
-            for r in records:
-                number=r["code"] or f"S{r['id']}"
-                with st.expander(f"{number} · {r['kind']} · {r['status']}"):
-                    st.write("输入",r["params"])
-                    if mode=="jobs":
-                        new=st.text_input("专题编号",value=number,key=f"code{r['id']}").strip()
-                        if st.button("保存专题编号",key=f"edit{r['id']}"):
-                            if not new or len(new)>48 or (new.upper().startswith("S") and new[1:].isdigit()):
-                                raise ValueError("自定义编号限 48 字，S 加数字保留给系统。")
-                            with db:
-                                db.execute("UPDATE runs SET code=? WHERE id=?",(new,r["id"]))
-                            st.rerun()
-                        if r["status"]=="失败":st.write(r["detail"])
-                        if r["status"]=="完成":st.write("结果编号",f"S{r['id']}")
-                        if r["status"] in ["完成","失败"] and st.checkbox("确认移除任务及其结果",key=f"ack{r['id']}"):
-                            if st.button("删除",key=f"del{r['id']}"):
-                                with db:db.execute("DELETE FROM runs WHERE id=?",(r["id"],))
-                                st.rerun()
-            return
+            from task_list import jobs
+            return jobs(db,items,types)
         if mode=="samples":
             kind=st.selectbox("案例",types)
-            for r in db.execute("SELECT * FROM samples WHERE kind=?",(kind,)):
-                with st.expander(f"样本 {r['id']}"):
-                    st.json(json.loads(r["meta"]))
-                    if r["mask"]:st.image(r["mask"])
-                    if st.button("移除样本",key=r["id"]):
-                        with db:db.execute("DELETE FROM samples WHERE id=?",(r["id"],))
+            records={r["id"]:r for r in db.execute("SELECT * FROM samples WHERE kind=? ORDER BY id DESC",(kind,))}
+            action=st.radio("操作",["登记样本",f"已登记（{len(records)}）"],horizontal=True)
+            if action!="登记样本":
+                if not records:
+                    st.info("该案例还没有标注记录。")
+                    return
+                n=st.selectbox("样本编号",list(records))
+                r=records[n]
+                meta=json.loads(r["meta"])
+                st.table({"属性":["输入影像","采集日期","标注来源","版本","地块","标签"],
+                    "内容":["、".join(items.get(i,{}).get("name",str(i)) for i in meta["ids"]),
+                    "、".join(str(d or "未知") for d in meta["dates"]),meta["source"],str(meta["version"]),
+                    str(meta.get("plot","—")),str(meta.get("label","参考掩膜"))]})
+                if r["mask"]:st.image(r["mask"],caption="参考掩膜",width=360)
+                with st.popover("删除样本"):
+                    if st.button("确认删除样本 "+str(n)):
+                        with db:db.execute("DELETE FROM samples WHERE id=?",(n,))
                         st.rerun()
+                return
             ids=st.multiselect("按时间顺序勾选影像",list(items),format_func=describe)
             source=st.text_input("标注来源或调查记录号")
             version=st.text_input("标注版本","1")

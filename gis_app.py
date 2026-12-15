@@ -28,7 +28,7 @@ st.markdown("""<style>
 .stApp button[kind="secondary"]:hover {background:#def3f0;}
 .stApp button:focus-visible {outline:3px solid #086baf;outline-offset:2px;}
 .stApp [data-testid="stFileUploaderDropzone"] {background:#eff6f9;}
-.stApp [data-testid="stCaptionContainer"] p,.stApp [data-testid="stCaptionContainer"] {color:#496574;}
+.stApp [data-testid="stCaptionContainer"] *,.stApp [data-testid="stCaptionContainer"] {color:#496574;}
 </style>""",unsafe_allow_html=True)
 mode = st.query_params.get("mode","assets")
 if mode in ("studio","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
@@ -164,20 +164,33 @@ def run():
                 st.success("原始波段与显示预览均已登记。")
         return
     if mode=="assets":
-        kind=st.selectbox("资料类型",["保护区","道路","地块","参考掩膜"])
-        f=st.file_uploader("经纬度 GeoJSON 或黑白参考 PNG",type=["png"] if kind=="参考掩膜" else ["geojson","json"])
-        if f and st.button("登记资料"):
-            data=f.getvalue()
-            if kind=="参考掩膜":
-                if not np.isin(np.asarray(Image.open(io.BytesIO(data)).convert("L")),[0,255]).all():raise ValueError("参考掩膜需要为黑白二值图。")
-            else:
-                from shapely.geometry import shape
-                gs=[shape(g) for g in geometry(data)]
-                allowed=["LineString","MultiLineString"] if kind=="道路" else ["Polygon","MultiPolygon"]
-                if not gs or any(g.is_empty or not g.is_valid or g.geom_type not in allowed or g.bounds[0]<-180 or g.bounds[2]>180 or g.bounds[1]<-90 or g.bounds[3]>90 for g in gs):raise ValueError("几何类型、范围或拓扑无效。")
-            db.execute("INSERT INTO materials(name,kind,content) VALUES(?,?,?)",(f.name,kind,data));db.commit();st.success("已登记")
-        for name,kind0,data in db.execute("SELECT name,kind,content FROM materials ORDER BY id DESC"):
-            st.download_button(kind0+" · "+name,data,file_name=name,key=kind0+name)
+        page=st.radio("资料管理",["已有资料","上传资料","在影像上绘制"],horizontal=True)
+        if page=="已有资料":
+            records={r[0]:r[1:] for r in db.execute("SELECT id,kind,name FROM materials ORDER BY id DESC")}
+            if not records:
+                st.info("资料库为空，可选择上传资料或在影像上绘制。")
+                return
+            mid=st.selectbox("选择参考文件",list(records),format_func=lambda i:" · ".join(records[i]))
+            kind,name=records[mid]
+            data=db.execute("SELECT content FROM materials WHERE id=?",(mid,)).fetchone()[0]
+            if kind=="参考掩膜":st.image(data,width=360)
+            else:st.caption(f"包含 {len(geometry(data))} 个几何对象")
+            st.download_button("下载 "+name,data,file_name=name)
+            return
+        if page=="上传资料":
+            kind=st.selectbox("资料类型",["保护区","道路","地块","参考掩膜"])
+            f=st.file_uploader("经纬度 GeoJSON 或黑白参考 PNG",type=["png"] if kind=="参考掩膜" else ["geojson","json"])
+            if f and st.button("登记资料"):
+                data=f.getvalue()
+                if kind=="参考掩膜":
+                    if not np.isin(np.asarray(Image.open(io.BytesIO(data)).convert("L")),[0,255]).all():raise ValueError("参考掩膜需要为黑白二值图。")
+                else:
+                    from shapely.geometry import shape
+                    gs=[shape(g) for g in geometry(data)]
+                    allowed=["LineString","MultiLineString"] if kind=="道路" else ["Polygon","MultiPolygon"]
+                    if not gs or any(g.is_empty or not g.is_valid or g.geom_type not in allowed or g.bounds[0]<-180 or g.bounds[2]>180 or g.bounds[1]<-90 or g.bounds[3]>90 for g in gs):raise ValueError("几何类型、范围或拓扑无效。")
+                db.execute("INSERT INTO materials(name,kind,content) VALUES(?,?,?)",(f.name,kind,data));db.commit();st.success("已登记")
+            return
     if mode=="quality":
         a=mask_from_file("预测掩膜")
         n=st.number_input("最小连通面积（像素）",1,100000,8)
