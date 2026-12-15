@@ -30,6 +30,12 @@ def reply(question,context):
 
 def quick_help(question,history):
     q=question.strip().lower().rstrip("？?。").replace(" ","")
+    tips={
+        "如何判断建筑漏检":"在多维工作台关闭耕地和道路图层，再反复切换建筑图层。对照原图查看清晰屋顶是否缺少标记，尤其留意小屋顶、树荫和图像边缘。要计算漏检率，还需要人工标注。",
+        "双期影像如何准备":"准备同一区域、不同日期的两幅带坐标 GeoTIFF。先核对采集日期、重叠范围和建筑边缘的位置，再在案例实践中选择变化监测，按先早后晚的顺序上传。",
+        "作物估产需要哪些数据":"准备同一生长季至少三期多波段 GeoTIFF、地块边界 GeoJSON 和实测单产 CSV。用 plot 关联地块，单产单位为 kg/ha。每种作物至少需要四个特征有差异的实测地块。"
+    }
+    if q in tips:return tips[q]
     last=history[-2][1].lower() if len(history)>=2 else ""
     if q in ("什么是ndvi","ndvi是什么","ndvi如何计算","ndvi公式","ndvi怎么计算","ndvi的计算公式") or (
             "ndvi" in last and q in ("它如何计算","它怎么计算","如何计算","怎么算","公式是什么")):
@@ -45,21 +51,22 @@ def quick_help(question,history):
 
 def chat(context,scope):
     history=st.session_state.setdefault("dialogues",{}).setdefault(scope,[])
-    left,right=st.columns([4,1])
-    left.caption("本地 Qwen2.5 · 可连续追问，模型参考最近三轮对话。刷新页面后会话可能清空。")
-    if right.button("清空对话",disabled=not history):
-        history.clear()
-        st.session_state.get("failed_questions",{}).pop(scope,None)
-        st.rerun()
-    if not MODEL.exists() or not EXE.exists():
-        st.warning("需要先配置本地模型，项目检索和创建仍可使用。")
-        return
     pending=st.session_state.setdefault("failed_questions",{})
+    errors=st.session_state.setdefault("dialog_errors",{})
+    st.caption("本地问答 · 参考最近三轮对话，刷新前可导出记录。")
     question=None
-    if scope in pending:
-        st.warning(st.session_state.get("chat_failure","回答未完成")+"，可以重试或发送新问题。")
-        st.text(pending[scope])
-        if st.button("重试上一条"):question=pending[scope]
+    if history or scope in pending:
+        with st.container(horizontal=True):
+            if history:
+                log="\n\n".join(("我：" if r=="user" else "助手：")+v for r,v in history)
+                st.download_button("导出对话",log,"conversation.txt")
+            if st.button("清空对话"):
+                history.clear()
+                pending.pop(scope,None)
+                errors.pop(scope,None)
+                st.rerun()
+    if not MODEL.exists() or not EXE.exists():
+        st.caption("本地模型未配置，仅可使用常见问题说明。")
     if not history:
         st.subheader("想了解什么？")
         suggestions=["如何判断建筑漏检？","双期影像如何准备？","作物估产需要哪些数据？"]
@@ -68,27 +75,38 @@ def chat(context,scope):
             for tip in suggestions:
                 if st.button(tip):question=tip
     for role,text in history:
-        with st.chat_message(role):st.text(text)
-    prompt=st.chat_input("输入问题，按回车发送",max_chars=480)
-    question=prompt or question
+        with st.container(border=role=="user"):
+            st.caption("你" if role=="user" else "智能助手")
+            st.text(text)
+    if scope in pending:
+        st.text(errors.get(scope,"未完成回答"))
+        if st.button("重新发送"):question=pending[scope]
+    with st.form("ask-"+scope,clear_on_submit=True,border=False):
+        field,send=st.columns([5,1],vertical_alignment="bottom")
+        prompt=field.text_input("输入问题",value=pending.get(scope,""),max_chars=480,
+            placeholder="继续追问…" if history else "输入问题，按回车发送",label_visibility="collapsed")
+        if send.form_submit_button("发送",type="primary",width="stretch"):
+            question=prompt.strip()
+            if not question:st.caption("请输入问题后再发送。")
     if question:
-        with st.chat_message("user"):st.text(question)
+        st.text(question)
         prior="\n".join(("用户：" if r=="user" else "助手：")+v[:160] for r,v in history[-6:])
         try:
-            with st.spinner("正在本机生成回答…"):
-                answer=quick_help(question,history) or reply(question,context+"\n近期对话："+prior)
+            status=st.empty()
+            status.caption("正在生成回答…")
+            with status.container():
+                if context and question=="这个项目识别到了什么？":
+                    answer=context.replace("；","\n")
+                else:
+                    answer=quick_help(question,history) or reply(question,context+"\n近期对话："+prior)
             if not answer:raise RuntimeError("没有生成有效回答。")
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as err:
             pending[scope]=question
-            st.session_state["chat_failure"]=("本机推理超时" if isinstance(err,subprocess.TimeoutExpired) else str(err))
+            errors[scope]=("本机推理超时" if isinstance(err,subprocess.TimeoutExpired) else str(err))
             st.rerun()
         pending.pop(scope,None)
         history.extend([("user",question),("assistant",answer)])
         st.rerun()
-    if history:
-        log="\n\n".join(("我：" if r=="user" else "助手：")+v for r,v in history)
-        st.download_button("导出对话",log,"conversation.txt")
-
 
 def assistant(db,items,describe):
     from studio import projects,submit,read,COLORS
