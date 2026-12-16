@@ -75,6 +75,20 @@ async function imageId(i){
  data.append("image",f);data.append("name",f.name);data.append("date",$("date"+i).value);data.append("area","");
  return (await api("/api/catalog",data)).image_id;
 }
+function links(id){
+ return '<a href="/desk/report/'+id+'" target="_blank" rel="noopener">预览</a>　<a href="/desk/report/'+id+'" download="report-'+id+'.html">下载 HTML</a>';
+}
+function reportForm(key){
+ return '<details><summary>空间统计与精度报告</summary><form data-job="'+key+'"><p>范围留空统计全图。也可按顺序填写凸多边形顶点，坐标从左上角 (0,0) 开始，先列后行。</p><label>像素范围 <input name="roi" placeholder="[[0,0],[50,0],[50,50],[0,50]]"></label><p>可选同网格的单通道 0/255 PNG 真值掩膜。变化检测以新增与减少的并集为前景。请先确认空间配准。</p><input aria-label="参考掩膜" type="file" accept=".png"><button>生成并归档报告</button> <output></output></form></details>';
+}
+$("results").onsubmit=handle(async event=>{
+ const form=event.target, data=new FormData(form),file=form.querySelector("input[type=file]").files[0];
+ if(file)data.append("truth",file);
+ const output=form.querySelector("output");
+ output.textContent="";
+ const r=await api("/desk/report/"+form.dataset.job,data);
+ output.innerHTML=links(r.id);
+});
 function render(rows){
  $("results").innerHTML=rows.map(r=>{
   const state=status[r.status]||r.status;
@@ -84,7 +98,7 @@ function render(rows){
   const headline=info["候选道路像素"]??info["候选耕地像素"]??info["建筑像素"];
   const stats=Object.entries(info).filter(([k,v])=>v!==""&&v!==null).map(([k,v])=>'<p>'+escapeHTML(k)+'　'+escapeHTML(v)+'</p>').join("");
   const explanation=r.type==="变化监测"?"橙色新增，蓝色减少，绿色共有。变化只统计共同有效区。":r.type==="道路提取"?"树冠、阴影可能造成路面断裂。":r.type==="建筑物提取"?"相连屋顶可能合并，斑块数不等于楼栋数。":"候选范围需对照调查记录，空结果不能证明没有耕地。";
-  return '<article class="panel"><h2>'+escapeHTML(r.type+"　"+r.key+"　"+state)+'</h2>'+(state==="完成"?'<div class="result"><div class="stack"><img src="'+src+'" alt="结果图层"><img class="overlay" src="/api/catalog/'+Number(r.image)+'/preview" alt=""></div><div>'+layer+(headline!=null?'<b>'+Number(headline).toLocaleString()+' 像素</b>':'')+stats+'<p>'+explanation+'</p><a download="'+r.key+'.png" href="'+src+'">下载结果图层</a></div></div>':state==="失败"?stats:"")+'</article>';
+  return '<article class="panel"><h2>'+escapeHTML(r.type+"　"+r.key+"　"+state)+'</h2>'+(state==="完成"?'<div class="result"><div class="stack"><img src="'+src+'" alt="结果图层"><img class="overlay" src="/api/catalog/'+Number(r.image)+'/preview" alt=""></div><div>'+layer+(headline!=null?'<b>'+Number(headline).toLocaleString()+' 像素</b>':'')+stats+'<p>'+explanation+'</p><a download="'+r.key+'.png" href="'+src+'">下载结果图层</a></div></div>'+reportForm(r.key):state==="失败"?stats:"")+'</article>';
  }).join("");
  $("results").querySelectorAll("input[type=range]").forEach(slider=>slider.oninput=()=>{
   slider.closest(".result").querySelector(".overlay").style.opacity=slider.value/100;
@@ -134,8 +148,25 @@ async function study(text){
 }
 $("example").onclick=handle(()=>study(""));
 $("csv").onchange=handle(async()=>{const f=$("csv").files[0];if(!f?.size)throw Error("请选择非空地块表");await study(await f.text())});
+async function labels(){
+ const rows=await (await fetch("/desk/labels")).json();
+ $("label-list").innerHTML=rows.length?table(["编号","任务","影像","来源","版本","操作"],rows.map(r=>[r.id,escapeHTML(r.kind),escapeHTML(r.ids.join(" → ")),escapeHTML(r.source),escapeHTML(r.version),'<button data-label="'+r.id+'">删除样本</button>'])):"暂无标注样本";
+ $("label-list").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
+  if(confirm("删除样本和参考标签，保留原始影像？")){await api("/desk/labels/"+b.dataset.label,"","DELETE");await labels()}
+ }));
+}
+$("kind").onchange=()=>{$("second").hidden=$("kind").value!=="变化监测"};
+$("label-form").onsubmit=handle(async()=>{
+ const data=new FormData($("label-form")),ids=[+$("first").value];
+ if($("kind").value==="变化监测")ids.push(+$("second").value);
+ if(ids.includes(0))throw Error("请先在影像解译中导入影像");
+ data.set("meta",JSON.stringify({ids,source:$("origin").value,version:$("revision").value}));
+ await api("/desk/labels",data);await labels();
+});
 async function inventory(){
  const box=$("bbox").value.trim(),rows=await desk("search",box?{bbox:box.split(/[,， ]+/).map(Number)}:{});
+ $("first").innerHTML=$("second").innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+' '+escapeHTML(r.name)+'</option>').join("");
+ await labels();
  const c=await desk("check");
  $("health").textContent="共 "+c.images+" 幅影像，已建立空间索引 "+c.indexed+" 幅。本次匹配 "+rows.length+" 幅。数据库检查 "+c.check+"，外键异常 "+c.foreign+" 条。";
  $("inventory").innerHTML=table(["预览","名称","采集日期","尺寸","波段","空间范围","操作"],rows.map(r=>['<img alt="影像" src="/api/catalog/'+r.id+'/preview">',escapeHTML(r.name),escapeHTML(r.date),r.width+" × "+r.height,r.bands,escapeHTML(r.extent?JSON.parse(r.extent).map(x=>x.toFixed(4)).join(", "):r.note),'<button data-remove="'+r.id+'">删除</button>']));
@@ -155,6 +186,11 @@ async function jobs(){
    if(key[0]==="B")await api("/api/tasks/"+id,"","DELETE");else await native("delete",{id});
    await jobs();
   }
+ }));
+ const reports=await (await fetch("/desk/reports")).json();
+ $("reports").innerHTML=reports.length?table(["报告","任务","生成时间 UTC","操作"],reports.map(([id,key,date])=>[id,escapeHTML(key),escapeHTML(date),links(id)+'　<button data-report="'+id+'">删除报告</button>'])):"暂无报告";
+ $("reports").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
+  if(confirm("删除本份报告？")){await api("/desk/report/"+b.dataset.report,"","DELETE");await jobs()}
  }));
  $("events").innerHTML=table(["内部编号","状态","UTC"],(await desk("check")).events.map(r=>r.map(escapeHTML)));
 }

@@ -26,8 +26,12 @@
 <section id="assets" hidden>
 <div class="heading"><h1>影像库</h1><button id="backup">备份数据库</button></div>
 <form id="find" class="panel row"><label>WGS84 范围（西、南、东、北）<input id="bbox" placeholder="-93.66,42.01,-93.64,42.03"></label><button class="go">空间检索</button><button type="button" id="reset">显示全部</button></form>
-<p id="health"></p><p id="saved" role="status"></p><div id="inventory"></div></section>
+<p id="health"></p><p id="saved" role="status"></p><div id="inventory"></div>
+<details class="panel"><summary>样本与标签管理</summary>
+<p>选择上方检索范围内的影像，上传同尺寸黑白 PNG。变化任务按先后顺序选择两期已对齐影像。</p>
+<form id="label-form"><div class="row"><select name="kind" id="kind" aria-label="任务"><option>建筑物提取</option><option>道路提取</option><option>耕地提取</option><option>变化监测</option></select><select id="first" aria-label="原图或前期"></select><select id="second" aria-label="后期" hidden></select></div>
+<p class="row"><label>标注来源 <input id="origin" required></label><label>版本 <input id="revision" value="1" required size="5"></label><input aria-label="标签" type="file" name="mask" required accept=".png"><button class="go">登记样本</button></p></form><div id="label-list"></div></details></section>
 <section id="jobs" hidden><div class="heading"><h1>任务记录</h1><button id="refresh">刷新状态</button></div>
 <p>显示建筑物、道路、耕地和变化监测任务。编号 B 表示建筑任务，S 表示专题任务。</p>
-<div id="records"></div><details><summary>最近 30 条状态变更（UTC）</summary><div id="events"></div></details></section>
+<div id="records"></div><h2>空间分析报告</h2><p>报告独立保存，删除原任务后仍可查阅。可在报告列表中单独删除。</p><div id="reports"></div><details><summary>最近 30 条状态变更（UTC）</summary><div id="events"></div></details></section>
 </main><footer class="wrap">本地教学版　/　C++ · GDAL · SQLite　　模型输出供课堂分析，需结合实地信息复核。</footer></body></html>

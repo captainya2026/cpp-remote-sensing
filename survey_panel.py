@@ -56,7 +56,7 @@ def panel(mode):
                 if r["mask"]:st.image(r["mask"],caption="参考掩膜",width=360)
                 with st.popover("删除样本"):
                     if st.button("确认删除样本 "+str(n)):
-                        with db:db.execute("DELETE FROM samples WHERE id=?",(n,))
+                        engine.requests.delete(engine.API.removesuffix("/api")+f"/desk/labels/{n}",timeout=15).raise_for_status()
                         st.rerun()
                 return
             ids=st.multiselect("按时间顺序勾选影像",list(items),format_func=describe)
@@ -83,20 +83,10 @@ def panel(mode):
                     unit=st.selectbox("单位",["kg/ha","吨/公顷","公斤/亩"])
                     meta.update(raw=value,unit=unit,label=None if value is None else value*{"kg/ha":1,"吨/公顷":1000,"公斤/亩":15}[unit])
             if st.button("登记样本"):
-                if not ids or not source.strip() or not version.strip():raise ValueError("请补全影像、来源与版本")
-                if mask:
-                    if len(ids)!=(2 if kind=="变化监测" else 1):raise ValueError("影像数量与任务不符")
-                    if len(ids)==2 and (not meta["dates"][0] or meta["dates"][0]>=meta["dates"][1]):raise ValueError("需要前后两个日期")
-                    im=Image.open(io.BytesIO(mask)).convert("L")
-                    if not np.isin(np.array(im),[0,255]).all():raise ValueError("需要黑白二值标签")
-                    for i in ids:
-                        if Image.open(io.BytesIO(engine.image(db,i)["preview"])).size!=im.size:raise ValueError("尺寸不匹配")
-                else:
-                    if not meta["season"] or (kind=="作物估产" and not crop):raise ValueError("请补全季次与作物")
-                    meta["series"]=engine.features(db,meta)
-                with db:
-                    k=db.execute("INSERT INTO samples(kind,meta,mask) VALUES(?,?,?)",(kind,json.dumps(meta,ensure_ascii=False),mask)).lastrowid
-                    db.executemany("INSERT INTO links VALUES(?,?)",[(k,i) for i in ids])
+                files={"kind":(None,kind),"meta":(None,json.dumps(meta,ensure_ascii=False))}
+                if mask:files["mask"]=("label.png",mask,"image/png")
+                response=engine.requests.post(engine.API.removesuffix("/api")+"/desk/labels",files=files,timeout=180)
+                if not response.ok:raise ValueError(response.json()["error"])
                 st.rerun()
             return
         if mode in ("crop-type","yield"):
