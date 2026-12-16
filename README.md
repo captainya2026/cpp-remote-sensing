@@ -6,11 +6,21 @@ Windows 单机课程项目。C++17 负责影像目录、持久化任务队列、
 
 - `ImageEngine` 统一解码、切片、拼接、推理与掩膜清理。道路通过 ONNX Runtime C API，建筑、FLAIR 和 EuroSAT 使用 OpenCV DNN。模型在第一次使用时加载。建筑案例和变化检测都过滤小于 8 像素的连通域。
 - `GeoRaster` 管理 GDAL 数据集和内存文件。双期影像按前期网格最近邻重投影，只统计共同有效区域。只有投影坐标并具备线性单位时才输出平面平方米。地块输入为 WGS84，红光和近红外波段从 1 开始。
-- `SurveyTasks` 执行专题分析，`Scheduler` 负责 SQLite 专题队列。建筑任务沿用现有 C++ 影像队列。两条队列各有一个工作线程，重启后重新执行中断任务。联合项目和子任务在同一事务登记。教学下载按数据源和产品去重，样区与日期在 teaching.json。每个数据目录只启动一个后端。
+- `SurveyTasks` 执行专题分析，`Scheduler` 负责 SQLite 专题队列。建筑任务沿用现有 C++ 影像队列。两条队列经 JobSource 接口提交给同一个八线程 WorkerPool，各队列内部保持顺序，重启后重新执行中断任务。联合项目和子任务在同一事务登记。教学下载按数据源和产品去重，样区与日期在 teaching.json。每个数据目录只启动一个后端。
 - `MathematicalAnalysis` 和 `CropModel` 提供时序插值、最近质心、KNN、决策树、线性回归、MAE、RMSE 和 R²。Winnipeg 使用训练集标准差和七类质心。按样本留出不代表跨区泛化。随交互请求同步计算的实验不经过持久化队列，按页面操作归档。
 - `BatchInput` 从 build/inputs 读取同机网页端生成的临时文件。每份不超过 512 MiB，影像最多 1600 万像素。请求结束后客户端清理临时文件。普通影像表单仍限 10 MiB。
 
 CMake 首次配置会校验并缓存 nlohmann/json 3.11.3 和 ONNX Runtime 1.19.2 头文件。Windows x64 服务直接加载 GIS_PACKAGES 下 rasterio.libs 和 onnxruntime/capi 的原生 DLL，无需启动 Python 推理进程。默认路径为 build/gis-env/Lib/site-packages，其他环境通过 -DGIS_PACKAGES=绝对路径 指定。模型与运行库不提交到仓库。
+
+## 助教离线演示
+
+开发版从 /studio.html 的“打开 C++ 本地工作台”进入 /native.html。离线包解压后双击 RemoteLab.exe，浏览器打开 http://127.0.0.1:18088/native.html。目标为 Windows x64，建议 Windows 11。不要在压缩文件中运行。交付只需 ZIP，保留 portable.ini。详细操作见 DEMO.txt。
+
+- C++ 的 FarmStudy 读取 AGIcam 原始 CSV、按周取中位数、补缺测、按品种留出，并输出曲线 SVG。浏览器用本地 HTML、CSS、JavaScript 处理表单与交互。自有农业 CSV 仅支持模板格式，包含八周 NDVI，无需 Python。完整的多期 GeoTIFF 和调查表联合上传、在线下载、标注与扩展实验仍保留在开发版。
+- InferenceSession 抽象推理接口由 OpenCvSession 和 RoadSession 实现。JobSource 抽象持久化队列，Catalog 与 Scheduler 分别实现 processOne。任务提交后唤醒队列，同一队列顺序执行，两个队列可并发。光谱并行实验与 ExG 复用相同线程池，HTTP 和模型库的内部线程由各自库管理。
+- SpatialCatalog 使用独立 app_migrations 记录升级，保留旧目录的 user_version。首次检索时以 GDAL 将影像边界加密采样并转换为 WGS84，缓存空间范围并维护 R*Tree。检索是外包矩形相交，非精确多边形相交，不支持跨日期变更线的查询。缺少地理坐标时仅参与普通检索。
+- job_events 记录升级后任务状态的变化。run_inputs 关联专题任务及其输入影像，保留历史编号。检查使用 quick_check 和 foreign_key_check。备份通过 VACUUM INTO 写入 data/backups。恢复时应先退出所有服务，在保留原库副本后用验证过的快照恢复 catalog.sqlite3。
+- 开发机上运行 build/gis-env/Scripts/python.exe package_demo.py 生成独立 ZIP，参数可指定尚不存在的输出路径。需要 Release 编译产物、Visual Studio x64 CRT、GIS 环境、三个提取模型、build 中两份原始小麦 CSV，以及影像库或 build/public_samples 中对应的四份 NAIP 数据。脚本按哈希白名单提取样例，排除现有数据库、密钥、上传文件及 Python 环境。离线包只保留所需原生库、教学数据和网页，不包含 EuroSAT 或在线 WorldCover 核验。
 
 ## 在新电脑运行
 安装 Visual Studio 2022 或更新版本的 C++ 桌面开发工具及 Windows SDK、CMake、64 位 OpenCV（含 DNN）与 64 位 Python 3.11 或以上版本。在仓库根目录用 PowerShell 执行下列命令。OpenCV 安装位置不同请相应修改。
