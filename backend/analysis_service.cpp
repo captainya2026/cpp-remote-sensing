@@ -1,3 +1,4 @@
+#include <opencv2/imgcodecs.hpp>
 #include "worker_pool.hpp"
 #define NOMINMAX
 #include "database.hpp"
@@ -316,6 +317,51 @@ Json featureSeries(const Json& meta){
 void install(httplib::Server& server){
     auto scheduler=make_shared<Scheduler>();
     scheduler->kick();
+    server.Post("/desk/labels",[](const httplib::Request& r,httplib::Response& res){
+        try{
+            Database db;configure(db);
+            auto kind=r.form.get_field("kind");
+            auto meta=Json::parse(r.form.get_field("meta"));
+            auto ids=meta.at("ids").get<vector<Id>>();
+            bool farm=kind=="作物分类"||kind=="作物估产";
+            if(!farm&&kind!="变化监测"&&kind!="建筑物提取"&&kind!="耕地提取"&&kind!="道路提取")throw invalid_argument("未知任务");
+            if(ids.empty()||ids.size()>512||set<Id>(ids.begin(),ids.end()).size()!=ids.size()||
+               meta.at("source").get<string>().find_first_not_of(" \t\n")==string::npos||
+               meta.at("version").get<string>().find_first_not_of(" \t\n")==string::npos)throw invalid_argument("请检查影像、来源与版本");
+            string mask;
+            cv::Mat label;
+            if(farm){
+                if(meta.at("season").empty()||(kind=="作物估产"&&meta.at("crop").empty()))throw invalid_argument("请填写季次与作物");
+                meta["series"]=featureSeries(meta);
+            }else{
+                if(ids.size()!=(kind=="变化监测"?2:1)||!r.form.has_file("mask"))throw invalid_argument("检查影像数量和标签");
+                mask=r.form.get_file("mask").content;
+                label=cv::imdecode(vector<uchar>(mask.begin(),mask.end()),cv::IMREAD_GRAYSCALE);
+                if(label.empty()||cv::countNonZero((label!=0)&(label!=255)))throw invalid_argument("需要黑白二值标签");
+            }
+            db.exec("BEGIN IMMEDIATE");
+            meta["dates"]=Json::array();
+            for(auto id:ids){
+                auto image=Image::get(db,id);
+                if(!farm&&ImageEngine::decode(image.preview).size()!=label.size())throw invalid_argument("尺寸不匹配");
+                meta["dates"].push_back(image.date);
+            }
+            if(kind=="变化监测"&&(meta["dates"][0]==""||meta["dates"][0]>=meta["dates"][1]))throw invalid_argument("需要前后两个日期");
+            Statement add(db.db,"INSERT INTO samples(kind,meta,mask) VALUES(?,?,?)");
+            add.bind(1,kind);add.bind(2,meta.dump());if(!mask.empty())add.blob(3,mask);add.step();
+            Id id=sqlite3_last_insert_rowid(db.db);
+            for(auto image:ids){
+                Statement link(db.db,"INSERT INTO links(sample,image) VALUES(?,?)");
+                link.bind(1,id);link.bind(2,image);link.step();
+            }
+            db.exec("COMMIT");
+            res.set_content(Json{{"id",id}}.dump(),"application/json");
+        }catch(const exception& e){res.status=400;res.set_content(Json{{"error",e.what()}}.dump(-1,' ',false,Json::error_handler_t::replace),"application/json");}
+    });
+    server.Delete(R"(/desk/labels/([0-9]{1,18}))",[](const httplib::Request& r,httplib::Response& res){
+        Database db;configure(db);Statement del(db.db,"DELETE FROM samples WHERE id=?");
+        del.bind(1,stoll(r.matches[1].str()));del.step();res.status=204;
+    });
     server.Post("/api/native/([a-z]+)",[scheduler](const httplib::Request& r,httplib::Response& response){
         try{
             string op=r.matches[1].str();

@@ -59,9 +59,11 @@ Json history(){
     return rows;
 }
 }
+void register_reports(httplib::Server&);
 void register_desktop(httplib::Server& server){
     using namespace remote;
     SpatialCatalog().migrate();
+    register_reports(server);
     server.Get(R"(/desk/preview/(mixed|soy|before|after))",[](const httplib::Request& r,httplib::Response& res){
         auto path=app::root/(app::portable?"samples":"build/public_samples")/(r.matches[1].str()+".tif");
         std::ifstream in(path,std::ios::binary);
@@ -69,6 +71,18 @@ void register_desktop(httplib::Server& server){
         std::string raw((std::istreambuf_iterator<char>(in)),{});
         GeoRaster geo(std::move(raw));
         res.set_content(ImageEngine::png(geo.rgb()),"image/png");
+    });
+    server.Get("/desk/labels",[](const httplib::Request&,httplib::Response& res){
+        Database db;
+        Statement q(db.db,"SELECT id,kind,meta FROM samples ORDER BY id DESC");
+        Json list=Json::array();
+        while(q.step()){
+            auto m=Json::parse(q.text(2),nullptr,false);
+            if(!m.is_object()||!m["ids"].is_array())continue;
+            list.push_back({{"id",q.number(0)},{"kind",q.text(1)},{"ids",m["ids"]},
+                            {"source",m["source"]},{"version",m["version"]}});
+        }
+        res.set_content(list.dump(),"application/json");
     });
     server.Post("/desk/([a-z]+)",[](const httplib::Request& r,httplib::Response& res){
         try{

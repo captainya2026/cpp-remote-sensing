@@ -102,6 +102,30 @@ def check(server,db):
     deleted=requests.delete(client.API+"/catalog/"+str(image),timeout=10)
     deleted.raise_for_status()
     assert desk("check",{})["indexed"]==2
+    base="http://127.0.0.1:18080/desk/"
+    meta=dict(ids=[1],source="test",version="1")
+    def label():
+        return requests.post(base+"labels",files={"kind":(None,"道路提取"),"meta":(None,json.dumps(meta)),
+            "mask":("test.png",png)},timeout=10)
+    meta["ids"]=[999]
+    assert label().status_code==400
+    assert db.execute("SELECT count(*) FROM samples").fetchone()[0]==0
+    meta["ids"]=[1]
+    sample=label().json()["id"]
+    assert db.execute("SELECT image FROM links WHERE sample=?",(sample,)).fetchone()==(1,)
+    requests.delete(base+"labels/"+str(sample),timeout=10).raise_for_status()
+    assert not db.execute("SELECT * FROM links").fetchall()
+    with db:
+        job=db.execute("INSERT INTO runs(kind,params,status,result) VALUES('道路提取','[1]','完成',?)",(png,)).lastrowid
+    url=base+"report/S"+str(job)
+    assert requests.post(url,files={"roi":(None,"[[0,0]]")},timeout=10).status_code==400
+    result=requests.post(url,files={"roi":(None,"[[0,0],[8,0],[8,8],[0,8]]"),"truth":("test.png",png)},timeout=10)
+    result.raise_for_status()
+    link=base+"report/"+str(result.json()["id"])
+    report=requests.get(link,timeout=10).content.decode()
+    assert "IoU 1.0000" in report and "16 / 有效 81" in report and "<svg" in report
+    requests.delete(link,timeout=10).raise_for_status()
+    assert requests.get(link,timeout=10).status_code==404
     print("Native integration checks passed")
 
 with tempfile.TemporaryDirectory() as folder,closing(sqlite3.connect(Path(folder)/"catalog.sqlite3")) as db:
