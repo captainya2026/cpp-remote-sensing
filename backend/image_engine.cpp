@@ -1,3 +1,5 @@
+#include "runtime.hpp"
+#include <fstream>
 #include <opencv2/imgproc.hpp>
 #include "image_engine.hpp"
 #include <opencv2/dnn.hpp>
@@ -11,7 +13,12 @@
 
 namespace remote {
 namespace {
-class RoadSession {
+class InferenceSession {
+public:
+    virtual ~InferenceSession()=default;
+    virtual cv::Mat run(const cv::Mat& tensor)=0;
+};
+class RoadSession final : public InferenceSession {
     const OrtApi* api=nullptr;
     OrtEnv* env=nullptr;
     OrtSession* session=nullptr;
@@ -29,7 +36,7 @@ class RoadSession {
     }
 public:
     RoadSession(){
-        auto dll=std::filesystem::u8path(GIS_PACKAGES "/onnxruntime/capi/onnxruntime.dll");
+        auto dll=app::runtime()/"onnxruntime/capi/onnxruntime.dll";
         static HMODULE lib=LoadLibraryExW(dll.c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
         auto get=lib?reinterpret_cast<decltype(&OrtGetApiBase)>(GetProcAddress(lib,"OrtGetApiBase")):nullptr;
         if(!get||!(api=get()->GetApi(ORT_API_VERSION)))throw std::runtime_error("缺少 ONNX Runtime 1.19+");
@@ -39,13 +46,13 @@ public:
             check(api->CreateSessionOptions(&opts));
             check(api->SetIntraOpNumThreads(opts,4));
             check(api->CreateCpuMemoryInfo(OrtArenaAllocator,OrtMemTypeDefault,&memory));
-            auto model=std::filesystem::u8path(MODEL_DIR "/deepness-roads.onnx");
+            auto model=app::model("deepness-roads.onnx");
             check(api->CreateSession(env,model.c_str(),opts,&session));
             api->ReleaseSessionOptions(opts);
         }catch(...){if(opts)api->ReleaseSessionOptions(opts);release();throw;}
     }
     ~RoadSession(){release();}
-    cv::Mat run(const cv::Mat& input){
+    cv::Mat run(const cv::Mat& input) override{
         if(input.type()!=CV_32F||!input.isContinuous()||input.total()!=3*512*512)
             throw std::invalid_argument("道路模型输入格式无效");
         const int64_t shape[]={1,3,512,512};
@@ -64,18 +71,38 @@ public:
         return scores;
     }
 };
+class OpenCvSession final : public InferenceSession {
+    std::mutex lock;
+    cv::dnn::Net net;
+    const char* filename;
+public:
+    explicit OpenCvSession(const char* path):filename(path){}
+    cv::Mat run(const cv::Mat& tensor) override{
+        std::lock_guard<std::mutex> guard(lock);
+        if(net.empty()){
+            std::ifstream in(app::model(filename),std::ios::binary|std::ios::ate);
+            if(!in)throw std::runtime_error("模型文件缺失");
+            std::vector<uchar> bytes(static_cast<size_t>(in.tellg()));
+            in.seekg(0);
+            if(!in.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))throw std::runtime_error("模型读取失败");
+            net=cv::dnn::readNetFromONNX(bytes);
+        }
+        net.setInput(tensor);
+        return net.forward().clone();
+    }
+};
+InferenceSession& session(Model model){
+    switch(model){
+        case Model::Road:{static RoadSession roads;return roads;}
+        case Model::Building:{static OpenCvSession buildings("panoptes-buildings-v1.onnx");return buildings;}
+        case Model::LandCover:{static OpenCvSession land("flair_12cl_resnet34_unet.onnx");return land;}
+        case Model::Scene:{static OpenCvSession scene("eurosat-resnet50-opencv.onnx");return scene;}
+    }
+    throw std::invalid_argument("未知推理类型");
+}
 }
 cv::Mat ImageEngine::forward(Model model,const cv::Mat& tensor){
-    if(model==Model::Road){static RoadSession roads;return roads.run(tensor);}
-    static std::array<std::mutex,4> locks;
-    static std::array<cv::dnn::Net,4> nets;
-    static const char* paths[]={REMOTE_BUILDING_MODEL,"",REMOTE_FLAIR_MODEL,REMOTE_EUROSAT_MODEL};
-    auto i=static_cast<size_t>(model);
-    std::lock_guard<std::mutex> guard(locks.at(i));
-    auto& net=nets.at(i);
-    if(net.empty())net=cv::dnn::readNetFromONNX(paths[i]);
-    net.setInput(tensor);
-    return net.forward().clone();
+    return session(model).run(tensor);
 }
 cv::Mat ImageEngine::clean(cv::Mat mask,int radius,int minimum,int* count){
     if(radius>0){

@@ -1,3 +1,5 @@
+#include "geodata.hpp"
+#include "worker_pool.hpp"
 #include <chrono>
 #include "database.hpp"
 #include "catalog.hpp"
@@ -57,11 +59,11 @@ std::optional<Id> bounded_integer(std::string_view value, Id min, Id max) {
     return number;
 }
 
-class Catalog {
+class Catalog : public analysis::JobSource {
 public:
     explicit Catalog(httplib::Server::Handler handler) : analyze(std::move(handler)) {
         storage.exec(
-            "PRAGMA busy_timeout=5000;PRAGMA foreign_keys=ON;"
+            "PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;"
             "CREATE TABLE IF NOT EXISTS surveys(id TEXT PRIMARY KEY, record TEXT NOT NULL, review TEXT NOT NULL);"
             "CREATE TABLE IF NOT EXISTS images("
             "id INTEGER PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL, captured TEXT NOT NULL,"
@@ -101,27 +103,21 @@ public:
                 "CREATE UNIQUE INDEX task_code ON tasks(code);"
                 "PRAGMA user_version=2; COMMIT;");
         }
-        worker = std::thread([this] { run(); });
-    }
-
-    ~Catalog() {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            stopping = true;
-        }
-        pending.notify_one();
-        worker.join();
     }
 
     void add_image(const Request& request, Response& response) {
-        Response checked;
-        analyze(request, checked);
-        if (checked.status >= 400) {
-            response = std::move(checked);
-            return;
+        if(!request.form.has_file("image")){
+            json(response,R"({"error":"Missing image."})",400);return;
         }
-
-        const auto file = request.form.get_file("image");
+        const auto file=request.form.get_file("image");
+        const auto& bytes=file.content;
+        bool tiff=bytes.size()>=4&&(bytes.compare(0,2,"II")==0||bytes.compare(0,2,"MM")==0);
+        if(bytes.size()>10*1024*1024){json(response,R"({"error":"Image exceeds 10 MiB."})",413);return;}
+        if(!tiff){
+            Response checked;
+            analyze(request,checked);
+            if(checked.status>=400){response=std::move(checked);return;}
+        }
         const auto name = request.form.get_field("name");
         const auto area = request.form.get_field("area");
         const auto captured = request.form.get_field("date");
@@ -136,10 +132,11 @@ public:
         // Normalize orientation so the browser preview and the analysis mask share a pixel grid.
         std::vector<unsigned char> png;
         try {
-            const std::vector<unsigned char> bytes(file.content.begin(), file.content.end());
-            const auto image = cv::imdecode(bytes, cv::IMREAD_COLOR | cv::IMREAD_IGNORE_ORIENTATION);
-            if (!image.empty()) { cv::imencode(".png", image, png); }
-        } catch (const cv::Exception&) {
+            cv::Mat image;
+            if(tiff)image=remote::GeoRaster(bytes).rgb();
+            else image=cv::imdecode(std::vector<uchar>(bytes.begin(),bytes.end()),cv::IMREAD_COLOR|cv::IMREAD_IGNORE_ORIENTATION);
+            if(!image.empty())cv::imencode(".png",image,png);
+        }catch(const std::exception&){
             png.clear();
         }
         if (png.empty()) {
@@ -200,6 +197,14 @@ public:
 
         storage.exec("BEGIN IMMEDIATE;");
         try {
+            Statement used(storage.db,"SELECT 1 FROM run_inputs j JOIN runs r ON r.id=j.run WHERE j.image=? AND r.status IN ('排队','运行中') UNION ALL SELECT 1 FROM links WHERE image=?");
+            used.bind(1,id);used.bind(2,id);
+            if(used.step()){
+                storage.exec("ROLLBACK;");
+                json(response,R"({"error":"影像仍被待处理任务或标注样本引用"})",409);return;
+            }
+            Statement cases(storage.db,"DELETE FROM runs WHERE id IN (SELECT run FROM run_inputs WHERE image=?)");
+            cases.bind(1,id);cases.step();
             Statement tasks(storage.db, "DELETE FROM tasks WHERE image_id=?");
             tasks.bind(1, id);
             tasks.step();
@@ -265,7 +270,7 @@ public:
             }
             json(response, "{\"task_id\":" + std::to_string(sqlite3_last_insert_rowid(storage.db)) + "}", 202);
         }
-        pending.notify_one();
+        kick();
     }
 
     void set_code(bool image, Id id, const Request& req, Response& res) {
@@ -373,17 +378,14 @@ public:
     }
 
 private:
-    void run() {
+    bool processOne() override {
         std::unique_lock<std::mutex> lock(mutex);
-        while (!stopping) {
+        {
             Id task_id = 0;
             Request request;
             {
                 Statement sql(storage.db, "SELECT id,image_id,requested_threshold,min_region FROM tasks WHERE state='queued' ORDER BY id LIMIT 1");
-                if (!sql.step()) {
-                    pending.wait_for(lock,std::chrono::milliseconds(500));
-                    continue;
-                }
+                if (!sql.step())return false;
                 task_id = sql.number(0);
                 request.params.emplace("threshold", sql.text(2));
                 request.params.emplace("min_region", std::to_string(sql.number(3)));
@@ -426,14 +428,12 @@ private:
                 save.step();
             }
         }
+        return true;
     }
 
     Database storage;
     httplib::Server::Handler analyze;
     std::mutex mutex;
-    std::condition_variable pending;
-    bool stopping = false;
-    std::thread worker;
 };
 
 Id request_id(const Request& request) {
@@ -446,6 +446,8 @@ Id request_id(const Request& request) {
 
 void register_catalog_routes(httplib::Server& server, httplib::Server::Handler analyze_image) {
     const auto catalog = std::make_shared<Catalog>(std::move(analyze_image));
+    analysis::buildings=catalog;
+    catalog->kick();
     auto surveys = [catalog](const Request& req, Response& res) { catalog->surveys(req,res); };
     server.Get("/api/surveys",surveys);
     server.Post("/api/surveys",surveys);

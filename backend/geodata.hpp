@@ -23,6 +23,7 @@ public:
     std::string alignedTiff(const GeoRaster& source)const;
     cv::Mat worldcover()const;
     double medianIndex(const std::string& geojson,int red,int nir)const;
+    std::array<double,4> extent()const;
     double pixelArea()const;
 };
 }

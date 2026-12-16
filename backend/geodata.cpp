@@ -1,3 +1,4 @@
+#include "runtime.hpp"
 #define NOMINMAX
 #include <windows.h>
 #include "geodata.hpp"
@@ -58,7 +59,7 @@ struct Gdal {
 #undef GD
     Gdal(){
         namespace fs=std::filesystem;
-        for(auto& file:fs::directory_iterator(fs::u8path(GIS_PACKAGES "/rasterio.libs"))){
+        for(auto& file:fs::directory_iterator(app::runtime()/"rasterio.libs")){
             auto name=file.path().filename().string();
             if(name.rfind("gdal",0)==0&&file.path().extension()==".dll"){
                 lib=LoadLibraryExW(file.path().c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
@@ -80,12 +81,12 @@ struct Gdal {
         LOAD(OGR_G_CreateGeometryFromJson);LOAD(OGR_G_DestroyGeometry);LOAD(OGR_G_Transform);
         LOAD(GDALRasterizeGeometries);
 #undef LOAD
-        CPLSetConfigOption("PROJ_DATA",GIS_PACKAGES "/rasterio/proj_data");
-        CPLSetConfigOption("GDAL_DATA",GIS_PACKAGES "/rasterio/gdal_data");
+        CPLSetConfigOption("PROJ_DATA",(app::runtime()/"rasterio/proj_data").u8string().c_str());
+        CPLSetConfigOption("GDAL_DATA",(app::runtime()/"rasterio/gdal_data").u8string().c_str());
         CPLSetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN","EMPTY_DIR");
         CPLSetConfigOption("GDAL_HTTP_TIMEOUT","12");
         CPLSetConfigOption("GDAL_HTTP_CONNECTTIMEOUT","5");
-        CPLSetConfigOption("CURL_CA_BUNDLE",GIS_PACKAGES "/certifi/cacert.pem");
+        CPLSetConfigOption("CURL_CA_BUNDLE",(app::runtime()/"certifi/cacert.pem").u8string().c_str());
         CPLSetConfigOption("GDAL_SKIP","VRT WMS");
         GDALAllRegister();
     }
@@ -150,9 +151,17 @@ cv::Mat GeoRaster::valid()const{
     return read(g().GDALGetMaskBand(g().GDALGetRasterBand(ds,1)),size)>0;
 }
 cv::Mat GeoRaster::rgb()const{
-    require(bands>=3,"需要 RGB 波段");
+    require(bands>=1,"没有影像波段");
     std::vector<cv::Mat> m;
-    for(int i:{3,2,1})m.push_back(read(g().GDALGetRasterBand(ds,i),size));
+    for(int i:{3,2,1}){
+        auto band=g().GDALGetRasterBand(ds,bands>=3?i:1);
+        if(g().GDALGetRasterDataType(band)==1){m.push_back(read(band,size));continue;}
+        auto plane=read(band,size,true);
+        auto mask=read(g().GDALGetMaskBand(band),size);
+        cv::Mat scaled;
+        cv::normalize(plane,scaled,0,255,cv::NORM_MINMAX,CV_8U,mask);
+        m.push_back(scaled);
+    }
     cv::Mat result;cv::merge(m,result);return result;
 }
 cv::Mat GeoRaster::align(const GeoRaster& source,const cv::Mat& mask)const{
@@ -180,6 +189,21 @@ std::string GeoRaster::alignedTiff(const GeoRaster& source)const{
     auto p=g().VSIGetMemFileBuffer(output.path.c_str(),&length,0);
     require(p&&length,"无法生成 GeoTIFF");
     return std::string(reinterpret_cast<char*>(p),length);
+}
+std::array<double,4> GeoRaster::extent()const{
+    Transform transform(*this,false);
+    double x[84],y[84];
+    for(int i=0;i<84;i++){
+        int edge=i/21;
+        double t=(i%21)/20.;
+        double u=(edge<2?t:edge-2)*size.width,v=(edge<2?edge:t)*size.height;
+        x[i]=affine[0]+u*affine[1]+v*affine[2];
+        y[i]=affine[3]+u*affine[4]+v*affine[5];
+    }
+    require(g().OCTTransform(transform.operation.get(),84,x,y,nullptr),"范围转换失败");
+    for(int i=0;i<84;i++)require(std::isfinite(x[i])&&std::isfinite(y[i]),"坐标无效");
+    auto lon=std::minmax_element(x,x+84),lat=std::minmax_element(y,y+84);
+    return {*lon.first,*lat.first,*lon.second,*lat.second};
 }
 cv::Mat GeoRaster::worldcover()const{
     Transform transform(*this,false);

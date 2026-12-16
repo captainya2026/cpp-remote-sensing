@@ -16,7 +16,7 @@ public:
         auto key=request.at("key").get<std::string>();
         if(key.size()!=32||key.find_first_not_of("0123456789abcdef")!=std::string::npos)
             throw std::invalid_argument("无效输入编号");
-        auto path=std::filesystem::path(REMOTE_WEB_DIR).parent_path()/"build"/"inputs"/(key+".bin");
+        auto path=app::root/"build"/"inputs"/(key+".bin");
         if(std::filesystem::is_symlink(path))throw std::invalid_argument("不支持链接文件");
         stream.open(path,std::ios::binary|std::ios::ate);
         if(!stream||stream.tellg()<=0||stream.tellg()>512LL*1024*1024)

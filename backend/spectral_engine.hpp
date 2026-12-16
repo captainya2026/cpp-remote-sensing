@@ -1,68 +1,8 @@
 #pragma once
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <condition_variable>
-#include <future>
-#include <mutex>
-#include <queue>
-#include <thread>
-#include <vector>
-#include <algorithm>
-#include <cstring>
-#include <stdexcept>
-#include <string>
-
+#include "worker_pool.hpp"
 namespace analysis {
-class WorkerPool {
-    std::mutex mutex;
-    std::condition_variable wake;
-    std::queue<std::packaged_task<void()>> pending;
-    std::vector<std::thread> workers;
-    bool stopping=false;
-    void worker(){
-        for(;;){
-            std::unique_lock<std::mutex> lock(mutex);
-            wake.wait(lock,[this]{return stopping||!pending.empty();});
-            if(pending.empty())return;
-            auto work=std::move(pending.front());
-            pending.pop();
-            lock.unlock();
-            work();
-        }
-    }
-    void shutdown(){
-        {std::lock_guard<std::mutex> lock(mutex);stopping=true;}
-        wake.notify_all();
-        for(auto& t:workers)t.join();
-    }
-public:
-    WorkerPool(){
-        try{for(int i=0;i<8;++i)workers.emplace_back([this]{worker();});}
-        catch(...){shutdown();throw;}
-    }
-    ~WorkerPool(){shutdown();}
-    template<class F> void split(int count,F fn){
-        std::vector<std::future<void>> done;
-        done.reserve(count);
-        try{
-            for(int i=0;i<count;i++){
-                std::packaged_task<void()> task([fn,i]{fn(i);});
-                auto future=task.get_future();
-                {std::lock_guard<std::mutex> lock(mutex);pending.push(std::move(task));}
-                done.push_back(std::move(future));
-                wake.notify_one();
-            }
-            for(auto& f:done)f.get();
-        }catch(...){
-            for(auto& f:done)if(f.valid())f.wait();
-            throw;
-        }
-    }
-};
-
 class SpectralEngine {
-    WorkerPool pool;
+
     using Clock=std::chrono::steady_clock;
 public:
     enum Index {ExG,NDVI,NDWI,GNDVI,SAVI};
@@ -99,7 +39,7 @@ public:
             std::array<double,3> times;
             for(double& elapsed:times){
                 auto start=Clock::now();
-                if(test)pool.split(threads,part);else part(0);
+                if(test)pool().split(threads,part);else part(0);
                 elapsed=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
             }
             std::sort(times.begin(),times.end());

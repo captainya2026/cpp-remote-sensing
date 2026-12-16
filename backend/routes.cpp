@@ -1,3 +1,4 @@
+#include "worker_pool.hpp"
 #ifdef __INTELLISENSE__
 #pragma hdrstop
 #endif
@@ -106,15 +107,9 @@ void register_routes(httplib::Server& server) {
             calculate(serial,0,image.rows);
             auto split=Clock::now();
             unsigned count=std::min(4,image.rows);
-            std::vector<std::thread> workers;
-            try {
-                for(unsigned i=0;i<count;++i)
-                    workers.emplace_back(calculate,std::ref(parallel),int(i*image.rows/count),int((i+1)*image.rows/count));
-            } catch (...) {
-                for(auto& w:workers) w.join();
-                throw;
-            }
-            for(auto& w:workers) w.join();
+            analysis::pool().split(count,[&](unsigned i){
+                calculate(parallel,int(i*image.rows/count),int((i+1)*image.rows/count));
+            });
             auto end=Clock::now();
             auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
             std::string body="{\"serial_ms\":"+std::to_string(ms(split-start))+

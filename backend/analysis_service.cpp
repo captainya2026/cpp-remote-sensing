@@ -1,3 +1,4 @@
+#include "worker_pool.hpp"
 #define NOMINMAX
 #include "database.hpp"
 #include "image_engine.hpp"
@@ -55,7 +56,7 @@ class TeachingSource {
     }
 public:
     TeachingSource(){
-        ifstream in(filesystem::u8path(REMOTE_WEB_DIR).parent_path()/"teaching.json");
+        ifstream in(app::root/"teaching.json");
         in>>config;
     }
     Id download(Database& db,string area,string date)const{
@@ -93,6 +94,7 @@ class SurveyTasks {
         if(road)return {{{"候选道路像素",cv::countNonZero(classes)},{"模型","Deepness Roads · C++ ONNX Runtime"}},ImageEngine::png(classes)};
         cv::Mat mask=(classes==10)|(classes==11);
         Json info={{"模型","FLAIR-INC 10+11"},{"核验方式","缺少坐标或非 2021 年，仅使用模型候选"}};
+        if(app::portable)info["核验方式"]="离线模型候选，未联网核验 WorldCover";
         int valid=mask.rows*mask.cols;
         try{
             GeoRaster geo(img.original);
@@ -103,7 +105,7 @@ class SurveyTasks {
                 int raw=cv::countNonZero(mask);
                 info["原始候选像素"]=raw;
                 if(raw==0||raw==valid)info["复核提示"]="模型判为单一类别，请核对原始影像与实地标签。";
-                if(geo.referenced&&img.date.rfind("2021-",0)==0){
+                if(!app::portable&&geo.referenced&&img.date.rfind("2021-",0)==0){
                     auto ref=geo.worldcover();
                     cv::Mat common=(ref>0)&zone;
                     int n=cv::countNonZero(common);
@@ -180,12 +182,8 @@ public:
         throw invalid_argument("不支持的任务");
     }
 };
-class Scheduler {
+class Scheduler : public analysis::JobSource {
     SurveyTasks tasks;
-    mutex lock;
-    condition_variable signal;
-    bool stopping=false,notified=true;
-    thread worker;
     bool process(Database& db){
         Id id;
         string kind,params;
@@ -212,20 +210,9 @@ class Scheduler {
         finish.bind(4,id);finish.step();
         return true;
     }
-    void loop(){
-        for(;;){
-            {
-                unique_lock<mutex> guard(lock);
-                signal.wait_for(guard,chrono::seconds(3),[&]{return stopping||notified;});
-                if(stopping)return;
-                notified=false;
-            }
-            try{
-                Database db;configure(db);
-                db.exec("UPDATE runs SET status='排队' WHERE status='运行中'");
-                while(process(db)){lock_guard<mutex> guard(lock);if(stopping)return;}
-            }catch(const exception& e){cerr<<"scheduler: "<<e.what()<<endl;}
-        }
+    bool processOne() override{
+        Database db;configure(db);
+        return process(db);
     }
 public:
     Scheduler(){
@@ -244,13 +231,9 @@ public:
         }
         if(!hasCode)db.exec("ALTER TABLE runs ADD COLUMN code TEXT COLLATE NOCASE");
         db.exec("CREATE UNIQUE INDEX IF NOT EXISTS run_number ON runs(code)");
-        worker=thread([this]{loop();});
+        db.exec("UPDATE runs SET status='排队' WHERE status='运行中'");
     }
-    ~Scheduler(){
-        {lock_guard<mutex> guard(lock);stopping=true;}
-        signal.notify_all();worker.join();
-    }
-    Id submit(const Json& req){
+    Json submit(const Json& req){
         Database db;configure(db);
         Id image=req.at("image");
         string name=req.value("name","");
@@ -261,21 +244,24 @@ public:
             Id id=sqlite3_last_insert_rowid(db.db);
             Statement linked(db.db,"INSERT INTO building_cases VALUES(?)");
             linked.bind(1,id);linked.step();
+            Json jobs={{"建筑物提取",id}};
             if(!name.empty()){
-                Json jobs={{"建筑物提取",id}};
                 for(string kind:{"耕地提取","道路提取"}){
                     Statement run(db.db,"INSERT INTO runs(kind,params,status) VALUES(?,?,'排队')");
                     run.bind(1,kind);run.bind(2,Json::array({image}).dump());run.step();
-                    jobs[kind]=sqlite3_last_insert_rowid(db.db);
+                    Id runId=sqlite3_last_insert_rowid(db.db);
+                    jobs[kind]=runId;
+                    Statement input(db.db,"INSERT INTO run_inputs VALUES(?,?)");
+                    input.bind(1,runId);input.bind(2,image);input.step();
                 }
                 Statement project(db.db,"INSERT INTO projects(name,image,jobs) VALUES(?,?,?)");
                 project.bind(1,name);project.bind(2,image);project.bind(3,jobs.dump());project.step();
                 id=sqlite3_last_insert_rowid(db.db);
             }
             db.exec("COMMIT");
-            {lock_guard<mutex> guard(lock);notified=true;}
-            signal.notify_one();
-            return id;
+            if(auto source=analysis::buildings.lock())source->kick();
+            kick();
+            return {{"id",id},{"jobs",jobs}};
         }catch(...){db.exec("ROLLBACK");throw;}
     }
     Id enqueue(const Json& data){
@@ -283,11 +269,20 @@ public:
         static set<string> supported={"下载","变化监测","道路提取","耕地提取","作物分类","作物估产"};
         if(!supported.count(kind)||!data.at("args").is_array())throw invalid_argument("无效任务");
         Database db;configure(db);
+        db.exec("BEGIN IMMEDIATE");
         Statement q(db.db,"INSERT INTO runs(kind,params,status) VALUES(?,?,'排队')");
         q.bind(1,kind);q.bind(2,data.at("args").dump());q.step();
         Id id=sqlite3_last_insert_rowid(db.db);
-        {lock_guard<mutex> guard(lock);notified=true;}
-        signal.notify_one();return id;
+        if(kind=="道路提取"||kind=="耕地提取"||kind=="变化监测"){
+            const auto& inputs=data.at("args");
+            if(inputs.size()!=(kind=="变化监测"?2:1))throw invalid_argument("输入影像数量不正确");
+            for(auto& image:inputs){
+                Statement link(db.db,"INSERT INTO run_inputs VALUES(?,?)");
+                link.bind(1,id);link.bind(2,image.get<Id>());link.step();
+            }
+        }
+        db.exec("COMMIT");
+        kick();return id;
     }
 };
 Json featureSeries(const Json& meta){
@@ -320,6 +315,7 @@ Json featureSeries(const Json& meta){
 }
 void install(httplib::Server& server){
     auto scheduler=make_shared<Scheduler>();
+    scheduler->kick();
     server.Post("/api/native/([a-z]+)",[scheduler](const httplib::Request& r,httplib::Response& response){
         try{
             string op=r.matches[1].str();
@@ -383,7 +379,7 @@ void install(httplib::Server& server){
                     }
                     if(!sqlite3_changes(db.db))throw invalid_argument("编号重复、记录不存在或任务仍在运行");
                     result={{"id",id}};
-                }else if(op=="submit")result={{"id",scheduler->submit(input)}};
+                }else if(op=="submit")result=scheduler->submit(input);
                 else if(op=="enqueue")result={{"id",scheduler->enqueue(input)}};
                 else if(op=="indices")result=BatchInput(input).indices(input);
                 else if(op=="winnipeg")result=BatchInput(input).classify();

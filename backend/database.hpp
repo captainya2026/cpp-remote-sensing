@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime.hpp"
 #include <winsqlite/winsqlite3.h>
 #include <filesystem>
 #include <cstdlib>
@@ -9,15 +10,14 @@ using Id=sqlite3_int64;
 class Database {
 public:
     Database() {
-        const auto* configured_directory = std::getenv("REMOTE_SENSING_DATA_DIR");
-        const auto directory = std::filesystem::u8path(
-            configured_directory ? configured_directory : REMOTE_DATA_DIR);
+        const auto directory=app::data();
         std::filesystem::create_directories(directory);
         if (sqlite3_open((directory / "catalog.sqlite3").u8string().c_str(), &db) != SQLITE_OK) {
             const std::string message = db ? sqlite3_errmsg(db) : "SQLite allocation failed";
             sqlite3_close(db);
             throw std::runtime_error(message);
         }
+        sqlite3_busy_timeout(db,15000);
     }
     ~Database() { sqlite3_close(db); }
     Database(const Database&) = delete;

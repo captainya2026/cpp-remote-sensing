@@ -73,6 +73,35 @@ def check(server,db):
     post("delete",dict(id=job))
     assert db.execute("SELECT count(*) FROM images").fetchone()==(2,)
     assert not db.execute("SELECT 1 FROM runs WHERE id=?",(job,)).fetchone()
+    def desk(op,body):
+        r=requests.post("http://127.0.0.1:18080/desk/"+op,json=body,timeout=30)
+        r.raise_for_status()
+        return r.json()
+    assert len(desk("search",{"bbox":[9.9,10.1,10.6,11.1]}))==2
+    assert desk("search",{"bbox":[0,0,1,1]})==[]
+    assert desk("check",{})["foreign"]==0
+    assert len(desk("check",{})["events"])>=2
+    backup=desk("backup",{})["file"]
+    filename=Path(db.execute("PRAGMA database_list").fetchone()[2]).parent/"backups"/Path(backup).name
+    with closing(sqlite3.connect(filename)) as saved:
+        assert saved.execute("PRAGMA quick_check").fetchone()[0]=="ok"
+    csv=(root/"web/plots.csv").read_bytes()
+    response=requests.post("http://127.0.0.1:18080/desk/farm",data=csv,timeout=20)
+    assert len(response.json()["rows"])==2
+    with MemoryFile() as mem:
+        with mem.open(driver="GTiff",width=16,height=16,count=5,dtype="uint8",
+                      crs="EPSG:4326",transform=from_origin(10,11,.0625,.0625)) as raster:
+            raster.write(np.full((5,16,16),12,np.uint8))
+        raw=mem.read()
+    result=requests.post(client.API+"/catalog",files={"image":("five.tif",raw,"image/tiff")},
+                         data={"name":"five","area":"test","date":"2021-01-01"},timeout=10)
+    result.raise_for_status()
+    image=result.json()["image_id"]
+    assert desk("search",{})[0]["bands"]==5
+    assert db.execute("SELECT original FROM images WHERE id=?",(image,)).fetchone()[0]==raw
+    deleted=requests.delete(client.API+"/catalog/"+str(image),timeout=10)
+    deleted.raise_for_status()
+    assert desk("check",{})["indexed"]==2
     print("Native integration checks passed")
 
 with tempfile.TemporaryDirectory() as folder,closing(sqlite3.connect(Path(folder)/"catalog.sqlite3")) as db:

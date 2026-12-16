@@ -1,20 +1,25 @@
+#include "runtime.hpp"
 #include <cstdlib>
 #include "routes.hpp"
 #include <httplib.h>
 #include <iostream>
 
+void register_desktop(httplib::Server&);
 void register_analysis(httplib::Server&);
 void register_experiments(httplib::Server&);
 
-int main() {
+int wmain(int argc,wchar_t** argv) {
+    app::initialize(argv[0]);
+    if(app::portable)std::filesystem::current_path(app::root);
+    auto web=app::portable?std::string("web"):(app::root/"web").u8string();
     constexpr char host[] = "127.0.0.1";
-    const int port = std::getenv("REMOTE_TEST_PORT") ? 18080 : 8080;
+    const int port = std::getenv("REMOTE_TEST_PORT") ? 18080 : (app::portable?18088:8080);
 
     httplib::Server server;
 
 
-    if (!server.set_mount_point("/", REMOTE_WEB_DIR)) {
-        std::cerr << "Could not open web directory: " << REMOTE_WEB_DIR << '\n';
+    if (!server.set_mount_point("/", web)) {
+        std::cerr << "Could not open web directory: " << web << '\n';
         return 1;
     }
 
@@ -27,11 +32,14 @@ int main() {
         register_routes(server);
         register_experiments(server);
         register_analysis(server);
+        register_desktop(server);
     } catch (const std::exception& error) {
         std::cerr << "Could not initialize backend: " << error.what() << '\n';
         return 1;
     }
 
+    if(app::portable&& !std::getenv("REMOTE_TEST_PORT")&&!std::getenv("REMOTE_HEADLESS"))
+        std::system("start http://127.0.0.1:18088/native.html");
     std::cout << "Backend running at http://" << host << ':' << port
               << "/" << std::endl;
     return server.listen_after_bind() ? 0 : 1;
