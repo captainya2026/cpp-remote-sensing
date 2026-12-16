@@ -1,6 +1,16 @@
 # 遥感智能解译与空间决策平台
 
-Windows 单机课程项目。C++17 服务负责影像目录、SQLite 任务、OpenCV 推理与掩膜比较；Python GIS 服务负责地理资料、波段分析与专题报告。
+Windows 单机课程项目。C++17 负责影像目录、持久化任务队列、ONNX 推理、GDAL 空间处理和数学分析。Streamlit 保留表单、文件读取与数据整理、图表和结果查询。
+
+## C++ 分析服务
+
+- `ImageEngine` 统一解码、切片、拼接、推理与掩膜清理。道路通过 ONNX Runtime C API，建筑、FLAIR 和 EuroSAT 使用 OpenCV DNN。模型在第一次使用时加载。建筑案例和变化检测都过滤小于 8 像素的连通域。
+- `GeoRaster` 管理 GDAL 数据集和内存文件。双期影像按前期网格最近邻重投影，只统计共同有效区域。只有投影坐标并具备线性单位时才输出平面平方米。地块输入为 WGS84，红光和近红外波段从 1 开始。
+- `SurveyTasks` 执行专题分析，`Scheduler` 负责 SQLite 专题队列。建筑任务沿用现有 C++ 影像队列。两条队列各有一个工作线程，重启后重新执行中断任务。联合项目和子任务在同一事务登记。教学下载按数据源和产品去重，样区与日期在 teaching.json。每个数据目录只启动一个后端。
+- `MathematicalAnalysis` 和 `CropModel` 提供时序插值、最近质心、KNN、决策树、线性回归、MAE、RMSE 和 R²。Winnipeg 使用训练集标准差和七类质心。按样本留出不代表跨区泛化。随交互请求同步计算的实验不经过持久化队列，按页面操作归档。
+- `BatchInput` 从 build/inputs 读取同机网页端生成的临时文件。每份不超过 512 MiB，影像最多 1600 万像素。请求结束后客户端清理临时文件。普通影像表单仍限 10 MiB。
+
+CMake 首次配置会校验并缓存 nlohmann/json 3.11.3 和 ONNX Runtime 1.19.2 头文件。Windows x64 服务直接加载 GIS_PACKAGES 下 rasterio.libs 和 onnxruntime/capi 的原生 DLL，无需启动 Python 推理进程。默认路径为 build/gis-env/Lib/site-packages，其他环境通过 -DGIS_PACKAGES=绝对路径 指定。模型与运行库不提交到仓库。
 
 ## 在新电脑运行
 安装 Visual Studio 2022 或更新版本的 C++ 桌面开发工具及 Windows SDK、CMake、64 位 OpenCV（含 DNN）与 64 位 Python 3.11 或以上版本。在仓库根目录用 PowerShell 执行下列命令。OpenCV 安装位置不同请相应修改。
@@ -18,7 +28,12 @@ Windows 单机课程项目。C++17 服务负责影像目录、SQLite 任务、Op
 ## 验收
 先启动 C++ 后端，然后运行：
 
+    ctest --test-dir build -C Release --output-on-failure
+    .\build\gis-env\Scripts\python tests/check_native.py
+    .\build\gis-env\Scripts\python tests/check_experiments.py
     .\build\gis-env\Scripts\python tests/check_masks.py
+
+check_native.py 使用临时 SQLite 和端口 18080，检查旧表升级、重启恢复、任务删除、GDAL、掩膜和数学分析，不写入正式影像库。
 
 检查包含相同双期、部分跨界、尺寸不一致及非二值像素。正确结果为四项通过。
 

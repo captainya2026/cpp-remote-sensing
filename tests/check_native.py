@@ -1,0 +1,84 @@
+"""Run with build/gis-env/Scripts/python.exe tests/check_native.py after Release build."""
+import json, os, sqlite3, subprocess, sys, tempfile, time
+from pathlib import Path
+from contextlib import closing
+import numpy as np
+import requests
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
+
+root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root))
+import survey_engine as client
+client.API="http://127.0.0.1:18080/api"
+post=client.native
+
+def check(server,db):
+    for _ in range(100):
+        if server.poll() is not None:raise RuntimeError("Test server exited")
+        try:
+            requests.get(client.API+"/health",timeout=.3).raise_for_status()
+            break
+        except requests.ConnectionError:time.sleep(.1)
+    else:raise TimeoutError("Test server")
+    with MemoryFile() as f:
+        with f.open(driver="GTiff",width=16,height=16,count=4,dtype="uint8",
+                    crs="EPSG:4326",transform=from_origin(10,11,.0625,.0625)) as raster:
+            a=np.full((4,16,16),10,np.uint8)
+            a[3]=30
+            raster.write(a)
+        raw=f.read()
+    meta=client.binary("geo",raw)
+    assert meta["bands"]==4 and meta["valid"]==256
+    geometry={"type":"Polygon","coordinates":[[[10,10],[11,10],[11,11],[10,11],[10,10]]]}
+    assert client.batch("indices",raw,plots={"A":geometry},red=1,nir=4)=={"A":.5}
+    mask=np.zeros((16,16),np.uint8)
+    mask[:4,:4]=255
+    mask[-1,-1]=255
+    png=client.png(mask)
+    out=requests.post(client.API+"/native/clean?radius=0&minimum=2",data=png,timeout=20)
+    assert client.binary("regions",out.content)["total"]==16
+    assert client.binary("quality",png)["IoU"]==1
+    with db:
+        for i in [1,2]:
+            db.execute("INSERT INTO images(id,name,area,captured,original,preview) VALUES(?,?,'A',?,?,?)",
+                       (i,str(i),f"2024-01-0{i}",raw,png))
+    pair=requests.post(client.API+"/native/pair",json={"grid":1,"source":2},timeout=20)
+    pair.raise_for_status()
+    assert client.binary("geo",pair.content)["bands"]==4
+    assert post("weekly",[[None,1,2,3,None,5,6,7]])==[[1,1,2,3,4,5,6,7]]
+    grades=requests.post(client.API+"/native/grade",params=dict(cuts="[0,1,2]"),
+                         data=np.array([-1,0,1,2,np.nan],"<f4").tobytes(),timeout=10)
+    assert list(grades.content)==[0,1,2,3,255]
+    assert json.loads(grades.headers["X-Counts"])==[1,1,1,1]
+    metrics=post("ols",[[0,0,1,False],[0,1,2,False],[1,0,3,False],[1,1,4,True]])
+    assert metrics["mae"]<1e-8
+    items=[dict(id=str(i),x=[i/10,i/10],label="A" if i<2 else "B",test=i==4,
+                **{"yield":None}) for i in range(5)]
+    assert post("fit",{"plots":items,"mode":"class"})[0]["label"]=="B"
+    # A pre-existing interrupted run must become terminal before a new valid job.
+    for _ in range(100):
+        if db.execute("SELECT status FROM runs WHERE id=1").fetchone()[0]=="失败":break
+        time.sleep(.1)
+    else:raise AssertionError("No recovery")
+    with db:
+        db.execute("INSERT INTO products VALUES('NAIP',?,'',1)",(client.PRODUCTS["2021-08-18"]+"-Ames A",))
+    job=post("enqueue",dict(kind="下载",args=["Ames A","2021-08-18"]))["id"]
+    for _ in range(100):
+        status,detail=db.execute("SELECT status,detail FROM runs WHERE id=?",(job,)).fetchone()
+        if status=="完成":break
+        time.sleep(.1)
+    assert status=="完成" and json.loads(detail)["入库影像"]==1
+    post("rename",dict(id=job,code="TEST-1"))
+    post("delete",dict(id=job))
+    assert db.execute("SELECT count(*) FROM images").fetchone()==(2,)
+    assert not db.execute("SELECT 1 FROM runs WHERE id=?",(job,)).fetchone()
+    print("Native integration checks passed")
+
+with tempfile.TemporaryDirectory() as folder,closing(sqlite3.connect(Path(folder)/"catalog.sqlite3")) as db:
+    db.executescript("""CREATE TABLE runs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,params TEXT,status TEXT,detail TEXT,result BLOB);
+    INSERT INTO runs(kind,params,status) VALUES('变化监测','[99,100]','运行中');""")
+    process=subprocess.Popen([root/"build/Release/remote_backend.exe"],cwd=root,
+        env=dict(os.environ,REMOTE_TEST_PORT="1",REMOTE_SENSING_DATA_DIR=folder))
+    try:check(process,db)
+    finally:process.terminate();process.wait(timeout=10)
