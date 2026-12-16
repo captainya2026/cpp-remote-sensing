@@ -33,7 +33,9 @@ def example():
     d=pd.concat(rows)
     keys=["group","rep_var"]
     x=d.pivot_table(index=keys,columns="week",values="mean",aggfunc="median")
-    x=x.dropna(thresh=6).interpolate(axis=1,limit_direction="both")
+    from survey_engine import native
+    x=x.reindex(columns=range(8)).dropna(thresh=6)
+    x=pd.DataFrame(native("weekly",json.loads(x.to_json(orient="values",double_precision=15))),index=x.index)
     x.columns=pd.date_range("2022-06-05",periods=8,freq="7D").strftime("%m-%d")
     truth=d.groupby(keys).agg(crop=("crop","first"),yield_kg_ha=("yield_kg/ha","median")).loc[x.index]
     held=[]
@@ -48,27 +50,20 @@ def example():
 def analyze(x,data):
     if not {"crop","yield_kg_ha"}<=set(data.columns):raise ValueError("调查表缺少 crop 或 yield_kg_ha")
     crop=data.crop.astype("string").str.strip().replace("",pd.NA)
-    centers=x.groupby(crop).mean()
-    target=x[crop.isna()]
-    if len(centers)<2 or target.empty:raise ValueError("至少提供两类已知作物，待预测地块留空作物和单产")
-    dist=np.linalg.norm(target.to_numpy()[:,None,:]-centers.to_numpy()[None,:,:],axis=2)
-    pred=pd.Series(centers.index.to_numpy()[dist.argmin(axis=1)],index=target.index)
-    y=pd.to_numeric(data.yield_kg_ha,errors="raise")
-    features=pd.DataFrame({"bias":1.,"avg":x.mean(axis=1),"peak":x.max(axis=1)})
-    result=pd.Series(np.nan,index=target.index)
-    models={}
-    for label in pred.unique():
-        train=crop.eq(label).fillna(False)&y.notna()&(y>=0)
-        if train.sum()<4 or np.linalg.matrix_rank(features[train])<3:continue
-        coef=np.linalg.lstsq(features[train],y[train].astype(float),rcond=None)[0]
-        models[label]=coef
-        ids=pred.index[pred==label]
-        result.loc[ids]=features.loc[ids].to_numpy()@coef
-    return pred,result.where(result>=0),models,pd.DataFrame(dist,index=target.index,columns=centers.index)
+    from survey_engine import fit
+    results=fit(x,data,"joint")
+    ids=[row["id"] for row in results]
+    pred=pd.Series([row["label"] for row in results],index=ids)
+    y=pd.Series([row["yield"] for row in results],index=ids,dtype=float)
+    models={row["label"]:row["coefficients"] for row in results if row["coefficients"]}
+    dist=pd.DataFrame([row["distances"] for row in results],index=ids)
+    return pred,y,models,dist,results
 
 def show(db,x,data,truth,source):
-    pred,y,models,dist=analyze(x,data)
+    pred,y,models,dist,results=analyze(x,data)
     category=pred.to_frame("预测作物")
+    category["KNN (k=3)"]=[row.get("knn","样本不足") for row in results]
+    category["决策树"]=[row["tree"] for row in results]
     output=pd.DataFrame({"预测作物":pred,"预测单产 (kg/ha)":y.round(1)})
     if truth is not None:
         ref=truth.loc[pred.index]
@@ -100,15 +95,18 @@ def show(db,x,data,truth,source):
                 st.caption(f"实测 {observed:,.1f} kg/ha，预测偏差 {y.loc[selected]-observed:+,.1f} kg/ha。样本仅含两类小麦，请勿直接外推。")
     if y.isna().any():st.warning("空值表示该类有效实测地块不足 4 个、特征不足或预测为负。")
     if truth is not None and y.notna().any():
-        st.metric("平均绝对误差",f"{(y-ref.yield_kg_ha).abs().mean():.1f} kg/ha")
+        from survey_engine import native
+        metrics=native("errors",[[float(ref.loc[r["id"],"yield_kg_ha"]),r["yield"]] for r in results])
+        st.metric("平均绝对误差",f"{metrics['mae']:.1f} kg/ha")
+        st.caption(f"均方根误差 {metrics['rmse']:.1f} kg/ha · 有效对照 {metrics['count']} 块")
     st.bar_chart(output.select_dtypes("number"),stack=False)
     st.dataframe(output)
     st.download_button("下载单产结果",output.to_csv().encode("utf-8-sig"),"yield.csv")
     if st.button("分别归档两项成果"):
-        with db:
-            for kind,table in [("作物分类",category),("作物估产",output)]:
-                db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",
-                           (kind,json.dumps([source],ensure_ascii=False),"完成",table.to_json(orient="index",force_ascii=False)))
+        from survey_engine import native
+        native("archive",[dict(kind=kind,source=json.dumps([source],ensure_ascii=False),
+                              detail=json.loads(table.to_json(orient="index",force_ascii=False)))
+                          for kind,table in [("作物分类",category),("作物估产",output)]])
         st.success("已保存两条案例记录")
 
 def joint(db):

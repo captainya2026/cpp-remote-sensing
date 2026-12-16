@@ -16,14 +16,11 @@ def classify():
     with ZipFile(path) as archive, archive.open("WinnipegDataset.txt") as raw:
         data=pd.read_csv(raw,usecols=columns).dropna()
     test=data.groupby("label").sample(frac=.2,random_state=42)
-    train=data.drop(test.index)
-    features=columns[1:]
-    scale=train[features].std().replace(0,1)
-    centers=train.groupby("label")[features].mean()
-    distances=np.column_stack([(((test[features]-row)/scale)**2).sum(axis=1) for _,row in centers.iterrows()])
-    predicted=centers.index.to_numpy()[distances.argmin(axis=1)]
-    matrix=pd.crosstab(test.label.to_numpy(),predicted)
-    return {"matrix":matrix.to_numpy().tolist(),"labels":matrix.index.tolist(),"source":"https://archive.ics.uci.edu/dataset/525/","classes":len(centers),"train":len(train),"test":len(test),"accuracy":float(np.mean(predicted==test.label.to_numpy()))}
+    from survey_engine import batch
+    data.loc[test.index,"label"]*=-1
+    result=batch("winnipeg",data[columns].to_numpy(dtype="<f8"))
+    result["source"]="https://archive.ics.uci.edu/dataset/525/"
+    return result
 
 def wheat(raw):
     import hashlib
@@ -40,8 +37,7 @@ def wheat(raw):
     if len(varieties)<5:
         raise ValueError("独立品种数不足，无法留出测试")
     test=plots.variety.isin(np.random.default_rng(42).permutation(varieties)[::5])
-    x=np.column_stack([np.ones(len(plots)),plots.avg,plots.peak])
-    coef,_,rank,_=np.linalg.lstsq(x[~test],plots.y[~test],rcond=None)
-    if rank<3:raise ValueError("特征矩阵秩不足")
-    error=x[test]@coef-plots.y[test].to_numpy()
-    return {"source":"https://zenodo.org/records/17970104","model":"AGIcam OLS v1","VI":str(vi),"train":int((~test).sum()),"test":int(test.sum()),"MAE kg/ha":float(np.abs(error).mean()),"RMSE kg/ha":float(np.sqrt(np.mean(error**2)))}
+    from survey_engine import native
+    result=native("ols",[[r.avg,r.peak,r.y,bool(test.loc[i])] for i,r in plots.iterrows()])
+    return {"source":"https://zenodo.org/records/17970104","model":"AGIcam C++ OLS v2","VI":str(vi),
+            "train":int((~test).sum()),"test":result["count"],"MAE kg/ha":result["mae"],"RMSE kg/ha":result["rmse"]}

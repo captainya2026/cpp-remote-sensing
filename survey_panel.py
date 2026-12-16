@@ -29,7 +29,7 @@ def panel(mode):
                 with st.expander(f"下载 S{r['id']} · {label} · {r['status']}"):
                     if r["detail"]:st.write(json.loads(r["detail"]))
                     if r["status"] in ("完成","失败") and st.button("移除下载记录，保留影像",key=f"drop-download-{r['id']}"):
-                        with db:db.execute("DELETE FROM runs WHERE id=? AND kind='下载'",(r["id"],))
+                        engine.native("delete",dict(id=r["id"]))
                         st.rerun()
             return
         if mode=="layers":
@@ -109,8 +109,7 @@ def panel(mode):
                     if raw and st.button("按品种留出评估"):
                         from field_validation import wheat
                         result=wheat(raw.getvalue())
-                        with db:
-                            db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",("小麦估产验证","AGIcam 2022","完成",json.dumps(result,ensure_ascii=False)))
+                        engine.native("archive",[dict(kind="小麦估产验证",source="AGIcam 2022",detail=result)])
                         st.json(result)
             if selection=="模板案例":return
             candidates={r["id"]:json.loads(r["meta"]) for r in db.execute("SELECT * FROM samples WHERE kind=?",(kind,))}

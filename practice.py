@@ -4,14 +4,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
-from rasterio.io import MemoryFile
-from rasterio.warp import transform_geom
-from rasterio.features import geometry_mask
+from survey_engine import native,batch
 
 def store(db,title,source,body):
-    with db:
-        db.execute("INSERT INTO runs(kind,params,status,detail) VALUES(?,?,?,?)",
-                   (title,source,"完成",json.dumps(body,ensure_ascii=False)))
+    native("archive",[dict(kind=title,source=source,detail=body)])
 
 def barley(db):
     st.subheader("明尼苏达大麦 · 跨年估产")
@@ -29,14 +25,15 @@ def barley(db):
     site=st.selectbox("试验站",data["地点"].unique())
     sub=data[data["地点"]==site].set_index("品种")[["预测","实测"]]
     st.bar_chart(sub)
+    mae=native("errors",sub[["实测","预测"]].values.tolist())["mae"]
     err=sub["预测"]-sub["实测"]
-    st.metric("本站平均绝对误差",f"{err.abs().mean():.2f} 蒲式耳/英亩")
+    st.metric("本站平均绝对误差",f"{mae:.2f} 蒲式耳/英亩")
     worst=err.abs().idxmax()
     st.write(f"模型直接用上一年同站同品种的单产预测下一年。本站偏差最大的是 {worst}，预测减实测为 {err.loc[worst]:+.2f} 蒲式耳/英亩。该基线未考虑天气和管理差异。")
     st.dataframe(sub.assign(预测偏差=err))
     st.download_button("下载全部试验站对照表",data.to_csv(index=False).encode("utf-8-sig"),"barley.csv")
     if st.button("归档本站估产对照"):
-        store(db,"大麦跨年估产",site,{"单位":"bu/acre","年份":1932,"MAE":float(err.abs().mean()),"结果":sub.to_dict()})
+        store(db,"大麦跨年估产",site,{"单位":"bu/acre","年份":1932,"MAE":float(mae),"结果":sub.to_dict()})
         st.success("已归档")
     if st.button("移除本地大麦样例"):
         path.unlink(missing_ok=True)
@@ -66,7 +63,7 @@ def classification(db):
     st.write(f"{key} 有 {matrix.loc[key].sum()} 个测试样本，其中 {errors.sum()} 个误判。最常混淆为 {errors.idxmax()}，共 {errors.max()} 个。")
     st.download_button("下载混淆矩阵",matrix.to_csv().encode("utf-8-sig"),"confusion.csv")
 
-def read_series(files,polygons,labels,red,nir,cpp=False):
+def read_series(files,polygons,labels,red,nir):
     if len(files)<3 or not polygons or not labels or red==nir:raise ValueError("请补全输入，并指定不同的红光和近红外波段")
     data=pd.read_csv(labels,dtype={"plot":str}).set_index("plot",verify_integrity=True)
     geo=json.loads(polygons.getvalue())["features"]
@@ -76,20 +73,10 @@ def read_series(files,polygons,labels,red,nir,cpp=False):
     for file in sorted(files,key=lambda f:f.name):
         day=pd.to_datetime(file.name[:10],format="%Y-%m-%d").date()
         if day in series:raise ValueError("重复观测日期")
-        with MemoryFile(file.getvalue()) as mem,mem.open() as ds:
-            if not ds.crs or ds.width*ds.height>16000000:raise ValueError("影像需要坐标系且不超过 1600 万像素")
-            a,b=ds.read([red,nir],masked=True).astype("float32").filled(np.nan)
-            if cpp:
-                from analysis_lab import ndvi
-                index=ndvi(a,b)
-            else:
-                index=np.divide(b-a,b+a,out=np.full_like(a,np.nan),where=(a+b)>0)
-            series[day]={}
-            for key,g in plots.items():
-                mask=geometry_mask([transform_geom("EPSG:4326",ds.crs,g)],ds.shape,ds.transform,invert=True)
-                valid=mask & np.isfinite(index)
-                if not valid.any():raise ValueError(f"{day} 地块 {key} 缺少观测，请检查影像范围及无效值")
-                series[day][key]=float(np.median(index[valid]))
+        try:
+            series[day]=batch("indices",file.getvalue(),plots=plots,red=red,nir=nir)
+        except ValueError as exc:
+            raise ValueError(f"{day} {exc}") from exc
     x=pd.DataFrame(series).loc[data.index]
     return x,data
 
@@ -108,26 +95,21 @@ def own(mode,db):
         st.caption("填写至少两种作物，每类推荐至少 4 个有实测单产的地块。待测地块的 crop 和 yield_kg_ha 均留空。")
         if not st.checkbox("同时计算分类与单产"):return
     elif not st.button("分析上传影像"):return
-    x,data=read_series(files,polygons,labels,red,nir,cpp=joint)
+    x,data=read_series(files,polygons,labels,red,nir)
     if joint:
         from joint_farm import show
         return show(db,x,data,None,"联合分析 · "+", ".join(f.name for f in files))
     st.line_chart(x.T)
+    from survey_engine import fit
+    if not is_crop and data.crop.nunique()!=1:raise ValueError("估产需填写同一种作物名称")
+    rows=fit(x,data,"class" if is_crop else "yield")
+    target=x.loc[[r["id"] for r in rows]].copy()
     if is_crop:
-        centers=x.groupby(data["crop"]).mean()
-        if len(centers)<2:raise ValueError("至少需要两种有实地标签的作物")
-        target=x[data.crop.isna()]
-        if target.empty:raise ValueError("请留空待预测地块的 crop")
-        distances=np.stack([np.linalg.norm(target-row,axis=1) for _,row in centers.iterrows()])
-        target=target.assign(预测类别=centers.index.to_numpy()[distances.argmin(axis=0)])
+        target["预测类别"]=[r["label"] for r in rows]
+        target["决策树"]=[r["tree"] for r in rows]
     else:
-        if data.crop.nunique()!=1 or data.crop.isna().any():raise ValueError("估产需填写同一种作物名称")
-        y=pd.to_numeric(data.yield_kg_ha)
-        valid=y.notna()
-        design=np.column_stack([np.ones(len(x)),x.mean(axis=1),x.max(axis=1)])
-        if valid.sum()<4 or valid.all() or np.linalg.matrix_rank(design[valid])<3:raise ValueError("需至少 4 个有差异的实测地块及待预测地块")
-        coef=np.linalg.lstsq(design[valid],y[valid],rcond=None)[0]
-        target=x[~valid].assign(预测单产_kg_ha=design[~valid]@coef)
+        target["预测单产_kg_ha"]=[r["yield"] for r in rows]
+        if target["预测单产_kg_ha"].isna().any():st.warning("训练地块不足、特征线性相关或预测为负，请复核样本。")
     target.columns=target.columns.map(str)
     st.dataframe(target)
     store(db,"自有影像分类" if is_crop else "自有影像估产",json.dumps([f.name for f in files]),json.loads(target.to_json(orient="index",date_format="iso")))

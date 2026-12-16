@@ -1,12 +1,14 @@
+#include <cstdlib>
 #include "routes.hpp"
 #include <httplib.h>
 #include <iostream>
 
+void register_analysis(httplib::Server&);
 void register_experiments(httplib::Server&);
 
 int main() {
     constexpr char host[] = "127.0.0.1";
-    constexpr int port = 8080;
+    const int port = std::getenv("REMOTE_TEST_PORT") ? 18080 : 8080;
 
     httplib::Server server;
 
@@ -24,6 +26,7 @@ int main() {
     try {
         register_routes(server);
         register_experiments(server);
+        register_analysis(server);
     } catch (const std::exception& error) {
         std::cerr << "Could not initialize backend: " << error.what() << '\n';
         return 1;

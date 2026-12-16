@@ -107,7 +107,7 @@ class CropModel {
     std::vector<Plot> train;
     std::map<std::pair<std::string,bool>,cv::Mat> weights;
 public:
-    explicit CropModel(const std::vector<Plot>& plots) {
+    explicit CropModel(const std::vector<Plot>& plots,bool regression=false) {
         std::map<std::string,int> sizes;
         for(const auto& p:plots) if(!p.test) {
             train.push_back(p);
@@ -116,7 +116,7 @@ public:
             for(size_t i=0;i<c.size();++i)c[i]+=p.ndvi[i];
             ++sizes[p.crop];
         }
-        if(centers.size()<2)throw std::invalid_argument("至少需要两类训练作物");
+        if(centers.empty()||(!regression&&centers.size()<2))throw std::invalid_argument("至少需要两类训练作物");
         for(auto& [label,center]:centers) {
             for(double& n:center)n/=sizes[label];
             for(bool peak:{false,true}) {
@@ -133,6 +133,18 @@ public:
                 cv::solve(X,Y,weights[{label,peak}],cv::DECOMP_SVD);
             }
         }
+    }
+    int samples()const{return static_cast<int>(train.size());}
+    std::map<std::string,double> distances(const Series& x)const{
+        std::map<std::string,double> out;
+        for(const auto& [label,c]:centers)out[label]=std::sqrt(distance(x,c));
+        return out;
+    }
+    Series coefficients(const std::string& label)const{
+        auto it=weights.find({label,true});
+        if(it==weights.end())return {};
+        auto ptr=it->second.ptr<double>();
+        return Series(ptr,ptr+it->second.total());
     }
     std::string classify(const Series& x,int k) const {
         std::vector<std::pair<double,std::string>> neighbors;

@@ -61,14 +61,14 @@ def jobs(db,items,types):
                 st.error("编号重复或不符合格式要求。")
             else:
                 try:
-                    with db:db.execute("UPDATE runs SET code=? WHERE id=?",(new,i))
+                    engine.native("rename",dict(id=i,code=new))
                     st.rerun()
-                except sqlite3.IntegrityError:st.error("编号已使用。")
+                except ValueError as exc:st.error(str(exc))
         if state in ("完成","失败"):
             with right.popover("删除记录"):
                 st.write("将同时删除这条任务的结果，原始影像保留。")
                 if st.button("确认删除 "+code,key="delete"+uid):
                     if building:engine.requests.delete(url,timeout=10).raise_for_status()
                     else:
-                        with db:db.execute("DELETE FROM runs WHERE id=? AND status IN ('完成','失败')",(i,))
+                        engine.native("delete",dict(id=i))
                     st.rerun()

@@ -121,11 +121,7 @@ def workspace(mode,db,items,describe):
             if pair and days[0]>=days[1]:raise ValueError("后期日期须晚于前期")
             ids=[e.download(db,area,d) for d in days]
         if mode=="building":
-            response=e.requests.post(f"{e.API}/catalog/{ids[0]}/tasks?threshold=buildings",timeout=20)
-            response.raise_for_status()
-            with db:
-                db.execute("CREATE TABLE IF NOT EXISTS building_cases(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE)")
-                db.execute("INSERT INTO building_cases VALUES(?)",(response.json()["task_id"],))
+            e.native("submit",{"image":ids[0]})
         else:e.enqueue(db,kind,ids)
         st.rerun()
     latest(db,kind)

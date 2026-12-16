@@ -20,25 +20,9 @@
 #include <string>
 #include <vector>
 
-// Overlap adjacent tiles by using a context margin, and retain each central region once.
-template<class Predict>
-cv::Mat tiled_classes(const cv::Mat& image, Predict predict) {
-    constexpr int tile = 512;
-    constexpr int margin = 32;
-    constexpr int stride = tile - 2 * margin;
-    if (image.size() == cv::Size(tile,tile)) return predict(image);
-    cv::Mat padded, result(image.size(), CV_8U);
-    cv::copyMakeBorder(image, padded, margin, tile, margin, tile, cv::BORDER_REPLICATE);
-    for (int y=0; y<image.rows; y+=stride) {
-        for (int x=0; x<image.cols; x+=stride) {
-            cv::Rect dest(x,y,std::min(stride,image.cols-x),std::min(stride,image.rows-y));
-            auto classes = predict(padded(cv::Rect(x,y,tile,tile)));
-            classes(cv::Rect(margin,margin,dest.width,dest.height)).copyTo(result(dest));
-        }
-    }
-    return result;
-}
-
+#include "image_engine.hpp"
+using remote::ImageEngine;
+using remote::Model;
 void register_routes(httplib::Server& server) {
     server.Get("/api/health", [](const httplib::Request&, httplib::Response& response) {
         response.set_content(R"({"status":"ok"})", "application/json");
@@ -142,35 +126,7 @@ void register_routes(httplib::Server& server) {
         }
         if (request.path == "/api/images/flair") {
             try {
-                auto result = tiled_classes(image, [&](const cv::Mat& tile) {
-                cv::Mat input = cv::dnn::blobFromImage(tile, 1, tile.size(),
-                    cv::Scalar(105.08, 110.87, 101.82), true);
-                const float deviation[] = {52.17f, 45.38f, 44.00f};
-                for (int c = 0; c < 3; ++c) {
-                    cv::Mat plane(tile.size(), CV_32F, input.ptr<float>(0, c));
-                    plane /= deviation[c];
-                }
-                cv::Mat scores;
-                {
-                    static std::mutex mutex;
-                    std::lock_guard<std::mutex> lock(mutex);
-                    static auto net = cv::dnn::readNetFromONNX(REMOTE_FLAIR_MODEL);
-                    net.setInput(input);
-                    scores = net.forward().clone();
-                }
-                if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] < 12 ||
-                    scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F)
-                    throw std::runtime_error("Unexpected FLAIR output.");
-                cv::Mat classes(tile.size(), CV_8U, cv::Scalar(0));
-                cv::Mat best(tile.size(), CV_32F, scores.ptr<float>(0, 0));
-                for (int c = 1; c < 12; ++c) {
-                    cv::Mat plane(tile.size(), CV_32F, scores.ptr<float>(0, c));
-                    cv::Mat higher = plane > best;
-                    classes.setTo(c, higher);
-                    plane.copyTo(best, higher);
-                }
-                return classes;
-                });
+                auto result=ImageEngine::segment(Model::LandCover,image);
                 std::vector<uchar> png;
                 cv::imencode(".png", result, png);
                 response.set_content(reinterpret_cast<const char*>(png.data()), png.size(), "image/png");
@@ -200,14 +156,7 @@ void register_routes(httplib::Server& server) {
                         plane[i] = (plane[i] - means[channel]) / deviations[channel];
                     }
                 }
-                cv::Mat output;
-                {
-                    static std::mutex model_mutex;
-                    std::lock_guard<std::mutex> lock(model_mutex);
-                    static auto model = cv::dnn::readNetFromONNX(REMOTE_EUROSAT_MODEL);
-                    model.setInput(input);
-                    output = model.forward().clone();
-                }
+                auto output=ImageEngine::forward(Model::Scene,input);
                 if (output.total() != 10 || output.type() != CV_32F || !cv::checkRange(output)) {
                     throw std::runtime_error("Unexpected EuroSAT model output.");
                 }
@@ -270,48 +219,14 @@ void register_routes(httplib::Server& server) {
                 if (binary) {
                     cv::Mat mask;
                     if (buildings) {
-                        // Catalog runs model jobs on its single background worker.
-                        static auto model = cv::dnn::readNetFromONNX(REMOTE_BUILDING_MODEL);
-                        mask = tiled_classes(image, [&](const cv::Mat& tile) {
-                        model.setInput(cv::dnn::blobFromImage(tile, 1.0 / 255, {512, 512}, {}, true));
-                        const auto scores = model.forward();
-                        if (scores.dims != 4 || scores.size[0] != 1 || scores.size[1] != 2 ||
-                            scores.size[2] != 512 || scores.size[3] != 512 || scores.type() != CV_32F) {
-                            throw std::runtime_error("Unexpected building model output shape.");
-                        }
-                        const cv::Mat background(512, 512, CV_32F,
-                            const_cast<float*>(scores.ptr<float>(0, 0)));
-                        const cv::Mat foreground(512, 512, CV_32F,
-                            const_cast<float*>(scores.ptr<float>(0, 1)));
-                        cv::Mat classes;
-                        cv::compare(foreground, background, classes, cv::CMP_GT);
-                        return classes;
-                        });
+                        mask=ImageEngine::segment(Model::Building,image);
                     } else if (automatic) {
                         threshold = static_cast<int>(
                             cv::threshold(image, mask, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU));
                     } else {
                         cv::compare(image, cv::Scalar(threshold), mask, cv::CMP_GT);
                     }
-                    cv::Mat labels, stats, centroids;
-                    const int label_count = cv::connectedComponentsWithStats(
-                        mask, labels, stats, centroids, 8, CV_32S);
-                    std::vector<unsigned char> kept(label_count, 0);
-                    for (int label = 1; label < label_count; ++label) {
-                        if (stats.at<int>(label, cv::CC_STAT_AREA) >= min_region) {
-                            kept[label] = 255;
-                            ++region_count;
-                        }
-                    }
-
-                    for (int row = 0; row < mask.rows; ++row) {
-                        const auto* ids = labels.ptr<int>(row);
-                        auto* pixels = mask.ptr<unsigned char>(row);
-                        for (int col = 0; col < mask.cols; ++col) {
-                            pixels[col] = kept[ids[col]];
-                        }
-                    }
-                    image = mask;
+                    image=ImageEngine::clean(mask,0,min_region,&region_count);
                 } else if (edges) {
                     cv::Mat smoothed;
                     cv::GaussianBlur(image, smoothed, cv::Size(5, 5), 0);

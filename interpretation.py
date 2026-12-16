@@ -1,7 +1,7 @@
 import numpy as np
 import streamlit as st
 from PIL import ImageDraw
-from scipy import ndimage
+from survey_engine import binary,png
 
 def explain(kind,mask,picture,details=None):
     if kind=="变化监测":
@@ -13,13 +13,13 @@ def explain(kind,mask,picture,details=None):
         st.caption("橙色与蓝色若沿同一屋顶成对出现，优先检查影像配准和阴影。净变化不能代表全部发生变化的面积。")
         return
     a=np.asarray(mask.convert("L"))>0
-    total=int(a.sum())
+    result=binary("regions",png(a.astype("uint8")*255))
+    total=result["total"]
     if not total:
         st.caption("未检出前景。请先核对影像尺度和拍摄季节，不能据此认定地物不存在。")
         return
-    labels,n=ndimage.label(a,np.ones((3,3)))
-    sizes=np.bincount(labels.ravel())[1:]
-    largest=int(sizes.max())
+    n=result["regions"]
+    largest=result["boxes"][0][-1]
     st.write(f"候选覆盖率 {total:,} ÷ {a.size:,} = {total/a.size:.3%}。按八邻域得到 {n:,} 个连通斑块，最大斑块占候选区域的 {largest/total:.1%}。")
     st.caption({"建筑物提取":"相邻屋顶可能合并为同一斑块。对照屋顶边缘检查漏检，斑块数不能直接当作楼栋数。",
         "耕地提取":"检查大片候选是否跨越道路或林带。斑块是模型划出的连续区域，不能代替地籍边界。",
@@ -28,12 +28,10 @@ def explain(kind,mask,picture,details=None):
     if st.checkbox("定位最大的三个候选斑块",key="inspect-"+kind):
         canvas=picture.convert("RGB").copy()
         draw=ImageDraw.Draw(canvas)
-        regions=ndimage.find_objects(labels)
         rows=[]
-        for rank,index in enumerate(np.argsort(-sizes)[:3],1):
-            y,x=regions[index]
-            draw.rectangle((x.start,y.start,x.stop-1,y.stop-1),outline="#ffbc22",width=3)
-            draw.text((x.start,y.start),str(rank),fill="white",stroke_width=2,stroke_fill="black",font_size=20)
-            rows.append({"标记":rank,"候选像素":int(sizes[index]),"左上角 (列, 行)":f"{x.start}, {y.start}"})
+        for rank,(x,y,w,h,size) in enumerate(result["boxes"],1):
+            draw.rectangle((x,y,x+w-1,y+h-1),outline="#ffbc22",width=3)
+            draw.text((x,y),str(rank),fill="white",stroke_width=2,stroke_fill="black",font_size=20)
+            rows.append({"标记":rank,"候选像素":size,"左上角 (列, 行)":f"{x}, {y}"})
         st.image(canvas,caption="黄色框为斑块外接矩形，面积按框内对应斑块的实际像素计算。")
         st.dataframe(rows,hide_index=True)

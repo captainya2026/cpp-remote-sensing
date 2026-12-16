@@ -9,30 +9,10 @@ from case_view import read
 COLORS={"建筑物提取":"#ef775d","耕地提取":"#58bd71","道路提取":"#2996ee"}
 
 def projects(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS projects(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,
-        image INTEGER REFERENCES images(id) ON DELETE CASCADE,jobs TEXT NOT NULL)""")
     return list(db.execute("SELECT * FROM projects ORDER BY id DESC"))
 
 def submit(db,name,i,kinds):
-    jobs={}
-    with db:
-        db.execute("CREATE TABLE IF NOT EXISTS building_cases(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE)")
-        pid=db.execute("INSERT INTO projects(name,image,jobs) VALUES(?,?,?)",(name,i,"{}")).lastrowid
-    for k in kinds:
-        try:
-            if k=="建筑物提取":
-                r=e.requests.post(f"{e.API}/catalog/{i}/tasks?threshold=buildings",timeout=20)
-                r.raise_for_status()
-                tid=r.json()["task_id"]
-                with db:db.execute("INSERT INTO building_cases VALUES(?)",(tid,))
-            else:
-                tid=e.enqueue(db,k,[i])
-            jobs[k]=tid
-        except Exception as exc:
-            jobs[k]=str(exc)
-        with db:db.execute("UPDATE projects SET jobs=? WHERE id=?",(json.dumps(jobs,ensure_ascii=False),pid))
-    return pid
+    return e.native("submit",{"name":name,"image":i})["id"]
 
 def display(db,p):
     pid=p["id"]
@@ -149,5 +129,5 @@ def desk(db,items,describe):
     display(db,table[pid])
     with st.expander("项目管理"):
         if st.button("移除项目分组，保留影像与任务"):
-            with db:db.execute("DELETE FROM projects WHERE id=?",(pid,))
+            e.native("unproject",dict(id=pid))
             st.rerun()

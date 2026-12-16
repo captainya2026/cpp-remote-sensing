@@ -10,7 +10,8 @@ from rasterio.io import MemoryFile
 from rasterio.features import rasterize
 from rasterio.warp import transform_geom, reproject, Resampling
 import requests
-from scipy import ndimage
+from survey_engine import binary
+from analysis_lab import execute,spectral
 import streamlit as st
 from PIL import Image
 
@@ -33,14 +34,6 @@ st.markdown("""<style>
 mode = st.query_params.get("mode","assets")
 if mode in ("studio","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
-    @st.cache_resource
-    def resume_surveys():
-        from survey_engine import recover
-        import threading
-        worker=threading.Thread(target=recover,daemon=True)
-        worker.start()
-        return worker
-    resume_surveys()
     try:
         panel(mode)
     except Exception as error:
@@ -91,26 +84,28 @@ def mask_from_file(label):
     arr=np.array(Image.open(f).convert("L"))
     if not np.isin(arr,[0,255]).all():raise ValueError("请使用 0/255 二值掩膜。")
     return arr>0
+def packed(a,b):
+    return save_png(np.stack((a,b,b),axis=-1).astype("uint8")*255)
+
 def stats(mask,ref):
-    tp=np.sum(mask & ref);fp=np.sum(mask & ~ref);fn=np.sum(~mask & ref)
-    return {key:round(tp/d,4) if d else None for key,d in [("IoU",tp+fp+fn),("Precision",tp+fp),("Recall",tp+fn)]}
-from road_core import extract_roads
+    return binary("quality",packed(mask,ref))
+
+def mask_operation(op,raw,**params):
+    result=requests.post(API+"/api/native/"+op,data=raw,params=params,timeout=120)
+    result.raise_for_status()
+    return np.asarray(Image.open(io.BytesIO(result.content)))>0
+
+def extract_roads(preview):
+    response=requests.post(API+"/api/native/road",data=preview,timeout=180)
+    response.raise_for_status()
+    return np.asarray(Image.open(io.BytesIO(response.content)))>0
 
 def route(grid,start,end):
-    from collections import deque
     if not grid[start] or not grid[end]:return []
-    parent={start:None};queue=deque([start])
-    while queue:
-        node=queue.popleft()
-        if node==end:
-            path=[]
-            while node is not None:path.append(node);node=parent[node]
-            return path[::-1]
-        y,x=node
-        for k in [(y-1,x),(y+1,x),(y,x-1),(y,x+1)]:
-            if 0<=k[0]<grid.shape[0] and 0<=k[1]<grid.shape[1] and grid[k] and k not in parent:
-                parent[k]=node;queue.append(k)
-    return []
+    result=execute("road",save_png(grid.astype("uint8")*255),
+                   dict(sx=start[1],sy=start[0],ex=end[1],ey=end[0]))
+    return [tuple(p) for p in np.argwhere(np.asarray(Image.open(io.BytesIO(result.content)))==5)]
+
 def run():
     if mode=="reports":
         st.subheader("影像任务")
@@ -195,9 +190,7 @@ def run():
         a=mask_from_file("预测掩膜")
         n=st.number_input("最小连通面积（像素）",1,100000,8)
         radius=st.slider("闭运算半径（像素）",0,8,0)
-        b=ndimage.binary_closing(a,iterations=radius) if radius else a
-        ids,count=ndimage.label(b,np.ones((3,3)))
-        b=(ids>0)&(np.bincount(ids.ravel())[ids]>=n)
+        b=mask_operation("clean",save_png(a.astype("uint8")*255),radius=radius,minimum=n)
         left,right=st.columns(2)
         left.image(a.astype("uint8")*255,caption="原始掩膜")
         with right:view_mask(b,"修整后掩膜")
@@ -252,10 +245,11 @@ def run():
             task=st.selectbox("建筑任务",tasks,format_func=lambda t:f"#{t['task_id']}")
             mask=np.asarray(Image.open(io.BytesIO(get(task["result_url"]).content)).convert("L"))>0
             if mask.shape!=boundary.shape:raise ValueError("网格不一致。")
-            cross=mask & boundary
+            cross=mask_operation("intersection",packed(mask,boundary))
             view_mask(cross,"保护区内建筑")
-            ids,count=ndimage.label(cross,np.ones((3,3)))
-            numbers=np.bincount(ids.ravel())[1:]
+            regions=binary("regions",save_png(cross.astype("uint8")*255))
+            count,numbers=regions["regions"],regions["areas"]
+            if count>len(numbers):st.caption("仅列出前 10,000 个图斑。")
             st.table([{"图斑":i+1,"重叠像素":int(n)} for i,n in enumerate(numbers)])
             result={"任务":task["task_id"],"重叠像素":int(cross.sum()),"图斑":int(count)}
             if ds.crs.is_projected:
@@ -277,20 +271,10 @@ def run():
             choices=[i for i in items if i["image_id"]!=item["image_id"]]
             if not choices:st.info("请再登记一期影像。");return
             other=st.selectbox("待对齐影像",choices,format_func=lambda i:i["name"])
-            with MemoryFile(asset(other)) as m,m.open() as src:
-                if not ds.crs or not src.crs:raise ValueError("两期均需有空间参考。")
-                from rasterio.warp import transform_bounds
-                bounds=transform_bounds(src.crs,ds.crs,*src.bounds)
-                if (bounds[0]>=ds.bounds.right or bounds[2]<=ds.bounds.left or
-                    bounds[1]>=ds.bounds.top or bounds[3]<=ds.bounds.bottom):
-                    raise ValueError("两幅影像没有公共覆盖范围。")
-                if st.button("重投影到当前影像网格"):
-                    with MemoryFile() as out:
-                        profile=src.profile.copy()
-                        profile.update(driver="GTiff",width=ds.width,height=ds.height,crs=ds.crs,transform=ds.transform)
-                        with out.open(**profile) as dst:
-                            for k in src.indexes:reproject(rasterio.band(src,k),rasterio.band(dst,k),resampling=Resampling.nearest)
-                        st.download_button("下载对齐后的 GeoTIFF",out.read(),"aligned.tif")
+            if st.button("重投影到当前影像网格"):
+                r=requests.post(API+"/api/native/pair",json={"grid":item["image_id"],"source":other["image_id"]},timeout=120)
+                if not r.ok:raise ValueError(r.json()["error"])
+                st.download_button("下载对齐后的 GeoTIFF",r.content,"aligned.tif")
             return
         if mode=="roads":
             st.caption("按已登记的道路中心线生成参考范围，模拟栅格中的通断。仅用于课堂实验。")
@@ -318,7 +302,7 @@ def run():
                     grid[y,x]=False
                 start=(coords[1],coords[0]);end=(coords[3],coords[2])
                 base=route(road,start,end);path=route(grid,start,end)
-                st.write("原始步数",len(base)-1 if base else "不可达","阻断后步数",len(path)-1 if path else "不可达")
+                st.write("原始路径步数（八邻域）",len(base)-1 if base else "不可达","阻断后步数",len(path)-1 if path else "不可达")
                 rgb=np.repeat((road.astype("uint8")*160)[:,:,None],3,axis=2)
                 rgb[road & ~grid]=[230,65,50]
                 for pos in path:rgb[pos]=[30,220,110]
@@ -352,15 +336,13 @@ def run():
             return ds.read(st.selectbox(label,list(ds.indexes),index=min(default,ds.count)-1),masked=True).astype("float32").filled(np.nan)
         if op=="ExG":
             r=band("红",1);g=band("绿",2);b=band("蓝",3)
-            def calc(sl):return 2*g[sl]-r[sl]-b[sl]
+            channels=(r,g,b,b)
         else:
             if not st.checkbox("已从影像元数据确认近红外波段"):st.stop()
             a=band("近红外" if op=="NDVI" else "绿",4 if op=="NDVI" else 2)
             b=band("红" if op=="NDVI" else "近红外",1 if op=="NDVI" else 4)
-            def calc(sl):
-                den=a[sl]+b[sl]
-                return np.divide(a[sl]-b[sl],den,out=np.full_like(den,np.nan),where=den!=0)
-        values=calc(slice(None))
+            channels=(b,a,a,a) if op=="NDVI" else (a,a,a,b)
+        values=spectral(np.stack(channels,axis=-1),op)[0]
         if st.checkbox("限定地块范围"):
             field=rasterize(shapes(ds,"地块"),out_shape=values.shape,transform=ds.transform).astype(bool)
             values[~field]=np.nan
@@ -369,11 +351,11 @@ def run():
         thresholds=st.text_input("三个递增分级阈值", "0,25,75" if op=="ExG" else "0,0.25,0.5")
         cuts=np.array(list(map(float,thresholds.split(","))))
         if len(cuts)!=3 or not np.all(np.diff(cuts)>0):raise ValueError("请填写三个递增阈值。")
-        classes=np.digitize(values,cuts)
+        from analysis_lab import grade
+        classes,counts=grade(values,cuts)
         palette=np.array([[190,150,95],[220,205,128],[126,177,104],[40,119,84]],dtype="uint8")
         rgb=palette[classes];rgb[~valid]=[224,230,235]
         st.image(rgb,width=540,caption="由浅褐至深绿为一至四级，灰色为无效或范围外。")
-        counts=np.bincount(classes[valid],minlength=4)
         st.table([{"等级":i+1,"像素":int(n),"占比":f"{n/counts.sum():.2%}"} for i,n in enumerate(counts)])
         report(item,op+"分级统计",{"阈值":cuts.tolist(),"各级像素":counts.tolist(),"有效像素":int(valid.sum())})
         st.download_button("下载分级图",save_png(rgb),"classes.png")
