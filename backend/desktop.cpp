@@ -61,10 +61,12 @@ Json history(){
 }
 }
 void register_reports(httplib::Server&);
+void register_tools(httplib::Server&);
 void register_desktop(httplib::Server& server){
     using namespace remote;
     SpatialCatalog().migrate();
     register_reports(server);
+    register_tools(server);
     server.Get(R"(/desk/preview/(mixed|soy|before|after))",[](const httplib::Request& r,httplib::Response& res){
         auto path=app::root/(app::portable?"samples":"build/public_samples")/(r.matches[1].str()+".tif");
         std::ifstream in(path,std::ios::binary);

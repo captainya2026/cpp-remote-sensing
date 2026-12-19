@@ -17,6 +17,9 @@ public:
     std::array<double,6> affine{};
     std::string crs;
     bool referenced=false;
+    cv::Mat band(int index)const;
+    cv::Mat rasterize(const std::string& geometry)const;
+    static bool validGeometry(const std::string& geometry);
     cv::Mat valid()const;
     cv::Mat rgb()const;
     cv::Mat align(const GeoRaster& source,const cv::Mat& mask)const;

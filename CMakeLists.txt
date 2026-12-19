@@ -77,7 +77,7 @@ target_compile_definitions(remote_backend PRIVATE GIS_PACKAGES="${GIS_PACKAGES}"
 target_link_libraries(remote_backend PRIVATE winhttp)
 target_sources(remote_backend PRIVATE backend/image_engine.cpp backend/geodata.cpp backend/analysis_service.cpp backend/desktop.cpp)
 
-target_sources(remote_backend PRIVATE backend/reports.cpp)
+target_sources(remote_backend PRIVATE backend/reports.cpp backend/tools.cpp)
 if(BUILD_TESTING)
     add_executable(evaluation_test tests/evaluation_test.cpp)
     target_include_directories(evaluation_test PRIVATE "${CMAKE_BINARY_DIR}")

@@ -9,10 +9,10 @@ namespace remote {
 using Id=sqlite3_int64;
 class Database {
 public:
-    Database() {
+    explicit Database(bool survey=false) {
         const auto directory=app::data();
         std::filesystem::create_directories(directory);
-        if (sqlite3_open((directory / "catalog.sqlite3").u8string().c_str(), &db) != SQLITE_OK) {
+        if (sqlite3_open((directory / (survey?"survey.sqlite3":"catalog.sqlite3")).u8string().c_str(), &db) != SQLITE_OK) {
             const std::string message = db ? sqlite3_errmsg(db) : "SQLite allocation failed";
             sqlite3_close(db);
             throw std::runtime_error(message);

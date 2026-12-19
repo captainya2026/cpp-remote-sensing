@@ -43,6 +43,25 @@ def check(server,db):
         for i in [1,2]:
             db.execute("INSERT INTO images(id,name,area,captured,original,preview) VALUES(?,?,'A',?,?,?)",
                        (i,str(i),f"2024-01-0{i}",raw,png))
+    tools=client.API.removesuffix("/api")+"/tools/"
+    validation=requests.post(tools+"validate",timeout=20).json()
+    assert len(validation["folds"])==4
+    assert sum(f["count"] for f in validation["folds"])==validation["count"]==validation["metrics"]["count"]
+    assert sum(sum(row.values()) for row in validation["matrix"].values())==validation["count"]
+    upload=dict(data={"kind":"地块"},files={"file":("field.geojson",json.dumps(geometry))},timeout=10)
+    field=requests.post(tools+"add",**upload)
+    field.raise_for_status()
+    assert requests.post(tools+"add",**upload).status_code==400
+    mid=field.json()["id"]
+    assert requests.get(tools+"material/"+str(mid),timeout=5).json()==geometry
+    args=dict(image=1,material=mid,mode="光谱",bands=[1,2,3,4],cuts=[0,.25,.5],archive=True)
+    for index in range(5):
+        result=requests.post(tools+"analyze",json=dict(args,index=index),timeout=10)
+        result.raise_for_status()
+        stats=json.loads(result.headers["X-Analysis"])
+        assert stats["valid"]==sum(stats["counts"])==256
+        if index==1:assert stats["counts"]==[0,0,0,256]
+    assert requests.post(tools+"analyze",json=dict(args,index=1,bands=[1,2,3,1]),timeout=5).status_code==400
     pair=requests.post(client.API+"/native/pair",json={"grid":1,"source":2},timeout=20)
     pair.raise_for_status()
     assert client.binary("geo",pair.content)["bands"]==4

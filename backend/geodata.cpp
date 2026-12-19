@@ -53,6 +53,8 @@ struct Gdal {
     GD(void,OCTDestroyCoordinateTransformation,H);
     GD(int,OCTTransform,H,int,double*,double*,double*);
     GD(H,OGR_G_CreateGeometryFromJson,S);
+    GD(int,OGR_G_IsValid,H);
+    GD(int,OGR_G_IsEmpty,H);
     GD(void,OGR_G_DestroyGeometry,H);
     GD(int,OGR_G_Transform,H,H);
     GD(int,GDALRasterizeGeometries,H,int,const int*,int,const H*,H,H,const double*,char**,H,H);
@@ -78,7 +80,7 @@ struct Gdal {
         LOAD(OSRNewSpatialReference);LOAD(OSRDestroySpatialReference);LOAD(OSRImportFromEPSG);
         LOAD(OSRSetAxisMappingStrategy);LOAD(OSRIsProjected);LOAD(OSRGetLinearUnits);
         LOAD(OCTNewCoordinateTransformation);LOAD(OCTDestroyCoordinateTransformation);LOAD(OCTTransform);
-        LOAD(OGR_G_CreateGeometryFromJson);LOAD(OGR_G_DestroyGeometry);LOAD(OGR_G_Transform);
+        LOAD(OGR_G_IsValid);LOAD(OGR_G_IsEmpty);LOAD(OGR_G_CreateGeometryFromJson);LOAD(OGR_G_DestroyGeometry);LOAD(OGR_G_Transform);
         LOAD(GDALRasterizeGeometries);
 #undef LOAD
         CPLSetConfigOption("PROJ_DATA",(app::runtime()/"rasterio/proj_data").u8string().c_str());
@@ -231,8 +233,18 @@ cv::Mat GeoRaster::worldcover()const{
     }
     return ref;
 }
-double GeoRaster::medianIndex(const std::string& json,int red,int nir)const{
-    require(red!=nir&&red>0&&nir>0&&red<=bands&&nir<=bands,"红光与近红外波段无效");
+cv::Mat GeoRaster::band(int index)const{
+    require(index>0&&index<=bands,"所选波段不存在");
+    auto b=g().GDALGetRasterBand(ds,index);
+    auto out=read(b,size,true);
+    out.setTo(NAN,read(g().GDALGetMaskBand(b),size)==0);
+    return out;
+}
+bool GeoRaster::validGeometry(const std::string& json){
+    Handle geom(g().OGR_G_CreateGeometryFromJson(json.c_str()),g().OGR_G_DestroyGeometry);
+    return geom&&!g().OGR_G_IsEmpty(geom.get())&&g().OGR_G_IsValid(geom.get());
+}
+cv::Mat GeoRaster::rasterize(const std::string& json)const{
     auto target=blank(*this);
     Transform transform(*this,true);
     Handle geometry(g().OGR_G_CreateGeometryFromJson(json.c_str()),g().OGR_G_DestroyGeometry);
@@ -240,7 +252,11 @@ double GeoRaster::medianIndex(const std::string& json,int red,int nir)const{
     H geom=geometry.get();
     int band=1;double value=1;
     require(!g().GDALRasterizeGeometries(target.get(),1,&band,1,&geom,nullptr,nullptr,&value,nullptr,nullptr,nullptr),"裁剪失败");
-    auto region=read(g().GDALGetRasterBand(target.get(),1),size);
+    return read(g().GDALGetRasterBand(target.get(),1),size)>0;
+}
+double GeoRaster::medianIndex(const std::string& json,int red,int nir)const{
+    require(red!=nir&&red>0&&nir>0&&red<=bands&&nir<=bands,"红光与近红外波段无效");
+    auto region=rasterize(json);
     H rb=g().GDALGetRasterBand(ds,red),nb=g().GDALGetRasterBand(ds,nir);
     auto a=read(rb,size,true),b=read(nb,size,true);
     auto valid1=read(g().GDALGetMaskBand(rb),size),valid2=read(g().GDALGetMaskBand(nb),size);
