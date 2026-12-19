@@ -44,7 +44,7 @@ Json history(){
         FROM tasks t WHERE requested_threshold='buildings'
       UNION ALL
       SELECT 'S',id,kind,params,status,detail,0,0,0,code FROM runs
-        WHERE kind IN ('道路提取','耕地提取','变化监测')
+        WHERE kind IN ('道路提取','耕地提取','变化监测','作物分类','作物估产')
       ORDER BY 2 DESC
     )sql");
     while(q.step()){
@@ -75,6 +75,13 @@ void register_desktop(httplib::Server& server){
         GeoRaster geo(std::move(raw));
         res.set_content(ImageEngine::png(geo.rgb()),"image/png");
     });
+    server.Get(R"(/desk/labels/([0-9]{1,18})/mask)",[](const httplib::Request& r,httplib::Response& res){
+        Database db;
+        Statement q(db.db,"SELECT mask FROM samples WHERE id=?");
+        q.bind(1,std::stoll(r.matches[1].str()));
+        if(!q.step()||q.bytes(0).empty()){res.status=404;return;}
+        res.set_content(q.bytes(0),"image/png");
+    });
     server.Get("/desk/labels",[](const httplib::Request&,httplib::Response& res){
         Database db;
         Statement q(db.db,"SELECT id,kind,meta FROM samples ORDER BY id DESC");
@@ -83,7 +90,8 @@ void register_desktop(httplib::Server& server){
             auto m=Json::parse(q.text(2),nullptr,false);
             if(!m.is_object()||!m["ids"].is_array())continue;
             list.push_back({{"id",q.number(0)},{"kind",q.text(1)},{"ids",m["ids"]},
-                            {"source",m["source"]},{"version",m["version"]}});
+                            {"dates",m["dates"]},{"plot",m["plot"]},{"year",m["year"]},{"season",m["season"]},{"crop",m["crop"]},
+                            {"label",m["label"]},{"source",m["source"]},{"version",m["version"]}});
         }
         res.set_content(list.dump(),"application/json");
     });

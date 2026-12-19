@@ -21,6 +21,9 @@ public:
     cv::Mat rasterize(const std::string& geometry)const;
     static bool validGeometry(const std::string& geometry);
     cv::Mat valid()const;
+    cv::Mat stretched(int red,int green,int blue)const;
+    std::array<double,2> world(double x,double y)const;
+    bool byteRgb()const;
     cv::Mat rgb()const;
     cv::Mat align(const GeoRaster& source,const cv::Mat& mask)const;
     std::string alignedTiff(const GeoRaster& source)const;

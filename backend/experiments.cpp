@@ -54,6 +54,15 @@ class ExperimentService {
             int i=point("b");
             cv::circle(mask,{i%w,i/w},param(req,"r",1,500),cv::Scalar(0),-1);
         }
+        if(req.has_param("blocks")){
+            std::istringstream coords(req.get_param_value("blocks"));
+            int x,y;
+            while(coords>>x){
+                if(!(coords>>y)||x<0||x>=w||y<0||y>=h)throw std::invalid_argument("无效阻断位置");
+                cv::circle(mask,{x,y},param(req,"radius",0,100),cv::Scalar(0),-1);
+            }
+            if(!coords.eof())throw std::invalid_argument("无效阻断位置");
+        }
         RoadGraph graph(mask);
         auto t1=std::chrono::steady_clock::now();
         auto a=graph.search(net.start,net.end,true);
@@ -73,6 +82,12 @@ class ExperimentService {
         out.setTo(3,raw!=mask);
         for(int i:baseline.path)if(out.data[i]!=3)out.data[i]=4;
         for(int i:a.path)out.data[i]=5;
+        if(req.has_param("color")){
+            const cv::Vec3b palette[]={{50,39,22},{130,114,94},{199,173,135},{68,78,244},{29,192,251},{169,231,35}};
+            cv::Mat rgb(out.size(),CV_8UC3);
+            for(size_t i=0;i<out.total();++i)rgb.ptr<cv::Vec3b>()[i]=palette[out.data[i]];
+            out=rgb;
+        }
         std::vector<uchar> bytes;
         cv::imencode(".png",out,bytes);
         res.set_content(reinterpret_cast<const char*>(bytes.data()),bytes.size(),"image/png");

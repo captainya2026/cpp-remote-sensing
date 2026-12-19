@@ -112,7 +112,7 @@ public:
         const auto file=request.form.get_file("image");
         const auto& bytes=file.content;
         bool tiff=bytes.size()>=4&&(bytes.compare(0,2,"II")==0||bytes.compare(0,2,"MM")==0);
-        if(bytes.size()>10*1024*1024){json(response,R"({"error":"Image exceeds 10 MiB."})",413);return;}
+        if(bytes.size()>(tiff?64:10)*1024*1024){json(response,R"({"error":"TIFF limit 64 MiB, other images 10 MiB."})",413);return;}
         if(!tiff){
             Response checked;
             analyze(request,checked);
@@ -133,7 +133,12 @@ public:
         std::vector<unsigned char> png;
         try {
             cv::Mat image;
-            if(tiff)image=remote::GeoRaster(bytes).rgb();
+            if(tiff){
+                remote::GeoRaster geo(bytes);
+                auto red=request.form.has_field("red")?request.form.get_field("red"):std::string();
+                image=red.empty()?geo.rgb():geo.stretched(std::stoi(red),
+                    std::stoi(request.form.get_field("green")),std::stoi(request.form.get_field("blue")));
+            }
             else image=cv::imdecode(std::vector<uchar>(bytes.begin(),bytes.end()),cv::IMREAD_COLOR|cv::IMREAD_IGNORE_ORIENTATION);
             if(!image.empty())cv::imencode(".png",image,png);
         }catch(const std::exception&){

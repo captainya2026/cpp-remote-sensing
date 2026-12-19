@@ -62,6 +62,23 @@ def check(server,db):
         assert stats["valid"]==sum(stats["counts"])==256
         if index==1:assert stats["counts"]==[0,0,0,256]
     assert requests.post(tools+"analyze",json=dict(args,index=1,bands=[1,2,3,1]),timeout=5).status_code==400
+    def review(**data):
+        return requests.post(tools+"reviews",json=dict(image=1,**data),timeout=5)
+    assert review(x=16,y=0,note="越界").status_code==400
+    note=review(x=2,y=3,note="检查屋顶").json()[0]
+    assert note[1:]==[2,3,"检查屋顶"] and review(remove=note[0]).json()==[]
+    quality=requests.post(tools+"quality",files={"prediction":("a.png",png),"reference":("b.png",png)},
+                          data={"minimum":2,"radius":0},timeout=5)
+    assert json.loads(quality.headers["X-Quality"])[0][0]==1
+    grid=np.ones((16,16),np.uint8)*255
+    def route(blocks):
+        result=requests.post(client.API+"/lab/road",params=dict(sx=1,sy=7,ex=14,ey=7,blocks=blocks,radius=0,color=1),
+                             data=client.png(grid),timeout=5)
+        return list(map(float,result.headers["X-Network"].split(",")))
+    assert route("7 7")[6]>13 and route(" ".join(f"7 {y}" for y in range(16)))[6]==-1
+    line=dict(type="LineString",coordinates=[[10.1,10.2],[10.8,10.2]])
+    road_id=requests.post(tools+"add",files={"file":("road.json",json.dumps(line))},data={"kind":"道路"},timeout=5).json()["id"]
+    requests.post(tools+"roads",json={"image":1,"material":road_id},timeout=5).raise_for_status()
     pair=requests.post(client.API+"/native/pair",json={"grid":1,"source":2},timeout=20)
     pair.raise_for_status()
     assert client.binary("geo",pair.content)["bands"]==4
@@ -145,6 +162,22 @@ def check(server,db):
     assert "IoU 1.0000" in report and "16 / 有效 81" in report and "<svg" in report
     requests.delete(link,timeout=10).raise_for_status()
     assert requests.get(link,timeout=10).status_code==404
+    with db:
+        db.execute("INSERT INTO images(id,name,area,captured,original,preview) VALUES(3,'third','A','2024-03-01',?,?)",(raw,png))
+    farm=dict(ids=[1,2,3],year=2024,bands=[1,4],plot=mid,season="第一季",source="test",version="1",
+              crop="小麦",unit="公斤/亩",raw=300,useLibrary=True)
+    response=requests.post(base+"labels",files={"kind":(None,"作物估产"),"meta":(None,json.dumps(farm))},timeout=10)
+    assert response.ok,response.text
+    row=requests.get(base+"labels",timeout=5).json()[0]
+    assert row["label"]==4500 and row["plot"]==mid
+    requests.delete(base+"labels/"+str(row["id"]),timeout=5).raise_for_status()
+    polygon=requests.post(tools+"boundary",json=dict(image=1,points=[[0,0],[16,0],[16,16],[0,16]]),timeout=10).json()
+    assert polygon["coordinates"][0]==[[10,11],[11,11],[11,10],[10,10],[10,11]]
+    assert "<svg" in validation["chart"]
+    data=dict(red="3",green="2",blue="1",name="custom.tif",area="demo",date="2025-03-12")
+    imported=requests.post(client.API+"/catalog",files={"image":("custom.tif",raw)},data=data,timeout=10)
+    assert imported.ok,imported.text
+    assert requests.get(client.API+"/catalog/"+str(imported.json()["image_id"])+"/original",timeout=10).content==raw
     print("Native integration checks passed")
 
 with tempfile.TemporaryDirectory() as folder,closing(sqlite3.connect(Path(folder)/"catalog.sqlite3")) as db:

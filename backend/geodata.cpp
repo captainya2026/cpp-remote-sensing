@@ -152,6 +152,38 @@ double GeoRaster::pixelArea()const{
 cv::Mat GeoRaster::valid()const{
     return read(g().GDALGetMaskBand(g().GDALGetRasterBand(ds,1)),size)>0;
 }
+cv::Mat GeoRaster::stretched(int red,int green,int blue)const{
+    std::vector<cv::Mat> planes;
+    for(int i:{blue,green,red}){
+        auto values=band(i);
+        std::vector<float> sorted;
+        for(float v:cv::Mat_<float>(values))if(std::isfinite(v))sorted.push_back(v);
+        require(!sorted.empty(),"波段没有有效值");
+        auto percentile=[&](double fraction){
+            auto k=static_cast<size_t>((sorted.size()-1)*fraction);
+            std::nth_element(sorted.begin(),sorted.begin()+k,sorted.end());
+            return sorted[k];
+        };
+        double lo=percentile(.02),hi=percentile(.98);
+        cv::Mat plane;
+        double scale=255/std::max(hi-lo,1e-5);
+        values.convertTo(plane,CV_8U,scale,-lo*scale);
+        planes.push_back(plane);
+    }
+    cv::Mat out;cv::merge(planes,out);return out;
+}
+std::array<double,2> GeoRaster::world(double x,double y)const{
+    require(x>=0&&x<=size.width&&y>=0&&y<=size.height,"位置超出影像");
+    Transform transform(*this,false);
+    double lon=affine[0]+x*affine[1]+y*affine[2],lat=affine[3]+x*affine[4]+y*affine[5];
+    require(g().OCTTransform(transform.operation.get(),1,&lon,&lat,nullptr),"坐标转换失败");
+    return {lon,lat};
+}
+bool GeoRaster::byteRgb()const{
+    if(bands<3)return false;
+    for(int i=1;i<=3;i++)if(g().GDALGetRasterDataType(g().GDALGetRasterBand(ds,i))!=1)return false;
+    return true;
+}
 cv::Mat GeoRaster::rgb()const{
     require(bands>=1,"没有影像波段");
     std::vector<cv::Mat> m;

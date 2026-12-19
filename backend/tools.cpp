@@ -1,3 +1,4 @@
+#include "evaluation.hpp"
 #include "validation.hpp"
 #include "database.hpp"
 #include "geodata.hpp"
@@ -5,7 +6,9 @@
 #include "spectral_engine.hpp"
 #include <httplib.h>
 #include <fstream>
+#include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
+std::string scenePrediction(const cv::Mat&);
 namespace remote {
 namespace {
 using namespace std;
@@ -35,7 +38,9 @@ class Library{
     Database db{true};
 public:
     Library(){
-        db.exec("CREATE TABLE IF NOT EXISTS materials(id INTEGER PRIMARY KEY,name TEXT,kind TEXT,content BLOB,UNIQUE(name,kind));"
+        db.exec("CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY,image_id INTEGER,x INTEGER,y INTEGER,note TEXT);"
+                "CREATE INDEX IF NOT EXISTS idx_review_image ON notes(image_id,id);"
+                "CREATE TABLE IF NOT EXISTS materials(id INTEGER PRIMARY KEY,name TEXT,kind TEXT,content BLOB,UNIQUE(name,kind));"
                 "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,created TEXT,image_id INTEGER,title TEXT,body TEXT)");
     }
     Json list(){
@@ -63,6 +68,49 @@ public:
         q.bind(1,id);
         if(!q.step()||(!kind.empty()&&q.text(1)!=kind))throw invalid_argument("找不到匹配的资料");
         return q.bytes(0);
+    }
+    Json reviews(const Json& request){
+        Id image=request.at("image");
+        Database catalog;
+        Statement src(catalog.db,"SELECT preview FROM images WHERE id=?");
+        src.bind(1,image);
+        if(!src.step())throw invalid_argument("请选择有效影像");
+        if(request.contains("note")){
+            auto size=ImageEngine::decode(src.bytes(0)).size();
+            int x=request.at("x"),y=request.at("y");
+            string text=request.at("note");
+            if(x<0||y<0||x>=size.width||y>=size.height||text.size()>3000||
+               text.find_first_not_of(" \t\r\n")==string::npos)throw invalid_argument("核查位置或意见无效");
+            Statement insert(db.db,"INSERT INTO notes(image_id,x,y,note) VALUES(?,?,?,?)");
+            insert.bind(1,image);insert.bind(2,x);insert.bind(3,y);insert.bind(4,text);insert.step();
+        }
+        if(request.contains("remove")){
+            Statement del(db.db,"DELETE FROM notes WHERE image_id=? AND id=?");
+            del.bind(1,image);del.bind(2,request.at("remove").get<Id>());del.step();
+        }
+        Statement q(db.db,"SELECT id,x,y,note FROM notes WHERE image_id=? ORDER BY id DESC");
+        q.bind(1,image);
+        Json rows=Json::array();
+        while(q.step())rows.push_back({q.number(0),q.number(1),q.number(2),q.text(3)});
+        return rows;
+    }
+    string roads(const Json& request){
+        Database catalog;
+        Statement q(catalog.db,"SELECT original,preview FROM images WHERE id=?");
+        q.bind(1,request.at("image").get<Id>());
+        if(!q.step())throw invalid_argument("请选择有效影像");
+        Id mid=request.at("material");
+        cv::Mat mask;
+        if(mid){
+            GeoRaster src(q.bytes(0));
+            mask=src.rasterize(geometry(data(mid,"道路"),"道路").dump());
+            mask&=src.valid();
+        }else mask=ImageEngine::segment(Model::Road,ImageEngine::decode(q.bytes(1)));
+        const double scale=min(1.,640./max(mask.cols,mask.rows));
+        cv::Mat roadGrid;
+        cv::resize(mask>0,roadGrid,{max(1,cvRound(mask.cols*scale)),max(1,cvRound(mask.rows*scale))},0,0,cv::INTER_AREA);
+        if(!cv::countNonZero(roadGrid))throw invalid_argument("当前范围未找到道路");
+        return ImageEngine::png(roadGrid>0);
     }
     void archive(Id image,string title,const Json& data){
         Statement q(db.db,"INSERT INTO reports(created,image_id,title,body) VALUES(datetime('now'),?,?,?)");
@@ -137,6 +185,73 @@ void analyze(const Json& args,httplib::Response& res){
     res.set_header("X-Analysis",stats.dump());
     res.set_content(png,"image/png");
 }
+void quality(const httplib::Request& r,httplib::Response& res){
+    auto mask=[&](string name){
+        auto bytes=r.form.get_file(name).content;
+        auto m=cv::imdecode(vector<uchar>(bytes.begin(),bytes.end()),cv::IMREAD_GRAYSCALE);
+        if(m.empty()||cv::countNonZero((m!=0)&(m!=255)))throw invalid_argument("请选择 0/255 二值掩膜");
+        return m;
+    };
+    auto raw=mask("prediction");
+    int minimum=stoi(r.form.get_field("minimum")),radius=stoi(r.form.get_field("radius"));
+    if(minimum<1||minimum>100000||radius<0||radius>8)throw invalid_argument("检查修整参数");
+    auto cleaned=ImageEngine::clean(raw.clone(),radius,minimum);
+    if(r.form.has_file("reference")&&!r.form.get_file("reference").content.empty()){
+        auto ref=mask("reference");
+        if(raw.size()!=ref.size())throw invalid_argument("参考掩膜尺寸不一致");
+        auto region=audit::zone(raw.size(),{});
+        auto metrics=[&](const cv::Mat& m){
+            auto v=audit::evaluate(m,ref,region);
+            return Json::array({v.iou,v.f1,v.kappa,v.precision,v.recall,v.tp,v.fp,v.fn,v.tn});
+        };
+        res.set_header("X-Quality",Json::array({metrics(raw),metrics(cleaned)}).dump());
+    }
+    res.set_content(ImageEngine::png(cleaned),"image/png");
+}
+Json scenes(const Json& args){
+    Database db;
+    Statement q(db.db,"SELECT original FROM images WHERE id=?");
+    q.bind(1,args.at("image").get<Id>());
+    if(!q.step())throw invalid_argument("未找到影像");
+    GeoRaster src(q.bytes(0));
+    if(!src.byteRgb())throw invalid_argument("请选择 8 位 RGB 影像");
+    int cols=src.size.width/64,rows=src.size.height/64;
+    if(!cols||!rows)throw invalid_argument("需要至少 64 × 64 像素");
+    int offset=args.value("offset",0);
+    if(offset<0||offset>=cols*rows)throw invalid_argument("窗口位置无效");
+    auto rgb=src.rgb(),valid=src.valid();
+    Json out=Json::array();
+    for(int i=offset;i<min(offset+16,cols*rows);++i){
+        int x=i%cols*64,y=i/cols*64;
+        cv::Rect tile(x,y,64,64);
+        if(cv::countNonZero(valid(tile))!=4096){out.push_back({x,y,"NoData",nullptr});continue;}
+        auto best=Json::parse(scenePrediction(rgb(tile))).at("predictions").at(0);
+        out.push_back({x,y,best.at("label"),best.at("probability")});
+    }
+    return {{"rows",out},{"total",cols*rows}};
+}
+Json boundary(const Json& args){
+    Database db;
+    Statement q(db.db,"SELECT original FROM images WHERE id=?");
+    q.bind(1,args.at("image").get<Id>());
+    if(!q.step())throw invalid_argument("请选择有效影像");
+    GeoRaster src(q.bytes(0));
+    const auto& points=args.at("points");
+    if(!points.is_array()||points.size()<3||points.size()>128)throw invalid_argument("边界需要 3 至 128 个顶点");
+    Json ring=Json::array();
+    for(auto& p:points)ring.push_back(src.world(p.at(0),p.at(1)));
+    ring.push_back(Json(ring.at(0)));
+    Json polygon={{"type","Polygon"},{"coordinates",Json::array({ring})}};
+    geometry(polygon.dump(),"地块");
+    return polygon;
+}
+Json archives(){
+    Database db(true);
+    Statement q(db.db,"SELECT created,image_id,title,body FROM reports ORDER BY id DESC");
+    Json rows=Json::array();
+    while(q.step())rows.push_back({q.text(0),q.number(1),q.text(2),q.text(3)});
+    return rows;
+}
 Json downloads(){
     Database db;
     Json config;ifstream(app::root/"teaching.json")>>config;
@@ -147,6 +262,9 @@ Json downloads(){
     return config;
 }
 }
+}
+remote::Json registeredPlot(remote::Id id){
+    return remote::geometry(remote::Library().data(id,"地块"),"地块").at("geometries");
 }
 void register_tools(httplib::Server& server){
     using namespace remote;
@@ -159,6 +277,12 @@ void register_tools(httplib::Server& server){
             else if(op=="materials")result=Library().list();
             else if(op=="add")result=Library().add(r);
             else if(op=="downloads")result=downloads();
+            else if(op=="boundary")result=boundary(Json::parse(r.body));
+            else if(op=="archives")result=archives();
+            else if(op=="quality"){quality(r,res);return;}
+            else if(op=="scenes")result=scenes(Json::parse(r.body));
+            else if(op=="reviews")result=Library().reviews(Json::parse(r.body));
+            else if(op=="roads"){res.set_content(Library().roads(Json::parse(r.body)),"image/png");return;}
             else if(op=="analyze"){analyze(Json::parse(r.body),res);return;}
             else throw std::invalid_argument("未知操作");
             res.set_content(result.dump(),"application/json");

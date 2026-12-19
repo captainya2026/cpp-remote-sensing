@@ -15,6 +15,7 @@
 #include <atomic>
 #include <iostream>
 #include <fstream>
+remote::Json registeredPlot(remote::Id);
 namespace remote {
 using namespace std;
 namespace {
@@ -377,6 +378,19 @@ void install(httplib::Server& server){
             cv::Mat label;
             if(farm){
                 if(meta.at("season").empty()||(kind=="作物估产"&&meta.at("crop").empty()))throw invalid_argument("请填写季次与作物");
+                if(meta.contains("useLibrary")&&meta.at("useLibrary")==true)
+                    meta["geometry"]=::registeredPlot(meta.at("plot").get<Id>());
+                if(meta.at("bands").at(0)==meta.at("bands").at(1))throw invalid_argument("红光与近红外不能使用同一波段");
+                if(kind=="作物估产"){
+                    const map<string,double> factors={{"kg/ha",1},{"吨/公顷",1000},{"公斤/亩",15}};
+                    const auto factor=factors.at(meta.at("unit").get<string>());
+                    meta["label"]=nullptr;
+                    if(!meta.at("raw").is_null()){
+                        const double value=meta.at("raw").get<double>()*factor;
+                        if(!isfinite(value)||value<0)throw invalid_argument("实测单产无效");
+                        meta["label"]=value;
+                    }
+                }else meta["label"]=meta.at("crop");
                 meta["series"]=featureSeries(meta);
             }else{
                 if(ids.size()!=(kind=="变化监测"?2:1)||!r.form.has_file("mask"))throw invalid_argument("检查影像数量和标签");

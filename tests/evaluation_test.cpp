@@ -1,3 +1,4 @@
+#include "../backend/validation.hpp"
 #include "../backend/season.hpp"
 #include "../backend/evaluation.hpp"
 #include <iostream>
@@ -6,7 +7,19 @@ template<class F>void invalid(F f){
     try{f();}catch(const std::invalid_argument&){return;}
     throw std::runtime_error("expected invalid input");
 }
-int main(){
+int main(int, char** argv){
+    app::initialize(argv[0]);
+    remote::Json samples=remote::Json::array();
+    for(int i=0;i<3;++i)samples.push_back({{"label","A"},{"group",std::to_string(i)}});
+    invalid([&]{remote::GroupValidation::run(samples);});
+    auto score=remote::GroupValidation::run(remote::FarmStudy::training());
+    check(score.at("folds").size()==4);
+    int total=0;
+    for(auto& fold:score.at("folds")){
+        check(fold.at("count")>0);
+        total+=fold.at("count").get<int>();
+    }
+    check(score.at("count")==total&&score.at("metrics").at("count")==total);
     cv::Mat a=(cv::Mat_<uchar>(2,2)<<255,0,255,0);
     cv::Mat b=(cv::Mat_<uchar>(2,2)<<255,255,0,0);
     auto v=audit::zone(a.size(),{});

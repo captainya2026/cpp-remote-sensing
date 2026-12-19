@@ -24,13 +24,57 @@
 #include "image_engine.hpp"
 using remote::ImageEngine;
 using remote::Model;
+std::string scenePrediction(const cv::Mat& image){
+    cv::Mat resized;
+    cv::resize(image, resized, {232, 232}, 0, 0, cv::INTER_CUBIC);
+    auto input = cv::dnn::blobFromImage(resized(cv::Rect(4, 4, 224, 224)), 1.0 / 255,
+                                        {224, 224}, {}, true);
+    const float means[] = {0.3445f, 0.3803f, 0.4077f};
+    const float deviations[] = {0.0915f, 0.0652f, 0.0553f};
+    for (int channel = 0; channel < 3; ++channel) {
+        auto* plane = input.ptr<float>(0, channel);
+        for (int i = 0; i < 224 * 224; ++i) {
+            plane[i] = (plane[i] - means[channel]) / deviations[channel];
+        }
+    }
+    auto output=ImageEngine::forward(Model::Scene,input);
+    if (output.total() != 10 || output.type() != CV_32F || !cv::checkRange(output)) {
+        throw std::runtime_error("Unexpected EuroSAT model output.");
+    }
+    // Order comes from the source model config and labeled dataset features.
+    const std::array<const char*, 10> labels = {
+        "Forest", "River", "Highway", "AnnualCrop", "SeaLake",
+        "HerbaceousVegetation", "Industrial", "Residential", "PermanentCrop", "Pasture"
+    };
+    const auto* logits = output.ptr<float>();
+    const auto peak = *std::max_element(logits, logits + labels.size());
+    std::array<double, 10> probabilities{};
+    std::array<int, 10> ranking{};
+    double sum = 0;
+    for (int i = 0; i < 10; ++i) {
+        ranking[i] = i;
+        probabilities[i] = std::exp(static_cast<double>(logits[i]) - peak);
+        sum += probabilities[i];
+    }
+    std::stable_sort(ranking.begin(), ranking.end(), [&](int a, int b) {
+        return probabilities[a] > probabilities[b];
+    });
+    std::string json = "{\"predictions\":[";
+    for (int rank = 0; rank < 3; ++rank) {
+        if (rank) { json += ','; }
+        const auto index = ranking[rank];
+        json += std::string("{\"label\":\"") + labels[index] +
+                "\",\"probability\":" + std::to_string(probabilities[index] / sum) + '}';
+    }
+    return json + "]}";
+}
 void register_routes(httplib::Server& server) {
     server.Get("/api/health", [](const httplib::Request&, httplib::Response& response) {
         response.set_content(R"({"status":"ok"})", "application/json");
     });
 
     static constexpr std::size_t max_image_bytes = 10 * 1024 * 1024;
-    server.set_payload_max_length(max_image_bytes + 64 * 1024);
+    server.set_payload_max_length(65 * 1024 * 1024);
 
     const auto handle_image = [](const httplib::Request& request, httplib::Response& response) {
         if (!request.is_multipart_form_data() || !request.form.has_file("image")) {
@@ -139,48 +183,7 @@ void register_routes(httplib::Server& server) {
                 return;
             }
             try {
-                cv::Mat resized;
-                cv::resize(image, resized, {232, 232}, 0, 0, cv::INTER_CUBIC);
-                auto input = cv::dnn::blobFromImage(resized(cv::Rect(4, 4, 224, 224)), 1.0 / 255,
-                                                    {224, 224}, {}, true);
-                const float means[] = {0.3445f, 0.3803f, 0.4077f};
-                const float deviations[] = {0.0915f, 0.0652f, 0.0553f};
-                for (int channel = 0; channel < 3; ++channel) {
-                    auto* plane = input.ptr<float>(0, channel);
-                    for (int i = 0; i < 224 * 224; ++i) {
-                        plane[i] = (plane[i] - means[channel]) / deviations[channel];
-                    }
-                }
-                auto output=ImageEngine::forward(Model::Scene,input);
-                if (output.total() != 10 || output.type() != CV_32F || !cv::checkRange(output)) {
-                    throw std::runtime_error("Unexpected EuroSAT model output.");
-                }
-                // Order comes from the source model config and labeled dataset features.
-                const std::array<const char*, 10> labels = {
-                    "Forest", "River", "Highway", "AnnualCrop", "SeaLake",
-                    "HerbaceousVegetation", "Industrial", "Residential", "PermanentCrop", "Pasture"
-                };
-                const auto* logits = output.ptr<float>();
-                const auto peak = *std::max_element(logits, logits + labels.size());
-                std::array<double, 10> probabilities{};
-                std::array<int, 10> ranking{};
-                double sum = 0;
-                for (int i = 0; i < 10; ++i) {
-                    ranking[i] = i;
-                    probabilities[i] = std::exp(static_cast<double>(logits[i]) - peak);
-                    sum += probabilities[i];
-                }
-                std::stable_sort(ranking.begin(), ranking.end(), [&](int a, int b) {
-                    return probabilities[a] > probabilities[b];
-                });
-                std::string json = "{\"predictions\":[";
-                for (int rank = 0; rank < 3; ++rank) {
-                    if (rank) { json += ','; }
-                    const auto index = ranking[rank];
-                    json += std::string("{\"label\":\"") + labels[index] +
-                            "\",\"probability\":" + std::to_string(probabilities[index] / sum) + '}';
-                }
-                response.set_content(json + "]}", "application/json");
+                response.set_content(scenePrediction(image), "application/json");
             } catch (const std::exception& error) {
                 std::cerr << "EuroSAT inference: " << error.what() << '\n';
                 response.status = 503;
