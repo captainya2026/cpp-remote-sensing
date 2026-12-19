@@ -20,6 +20,7 @@ function page(id){
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=handle(async()=>{
  const id=b.dataset.page;page(id);
+ if(id==="tools")await loadTools();
  if(id==="jobs")await jobs();
  if(id==="assets")await inventory();
  if(id==="work"&&$("source").value==="library"&&!$("run").disabled)await inputs();
@@ -78,8 +79,52 @@ async function imageId(i){
 function links(id){
  return '<a href="/desk/report/'+id+'" target="_blank" rel="noopener">预览</a>　<a href="/desk/report/'+id+'" download="report-'+id+'.html">下载 HTML</a>';
 }
+function bindPolygon(form){
+ const stack=form.closest("article").querySelector(".stack");
+ const image=stack.querySelector("img"),input=form.elements.roi;
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.style.cssText="position:absolute;pointer-events:none";
+ stack.append(svg);
+ let points=[];
+ function paint(){
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(!w||!h)return;
+  svg.setAttribute("viewBox","0 0 "+w+" "+h);
+  Object.assign(svg.style,{left:image.offsetLeft+"px",top:image.offsetTop+"px",width:image.offsetWidth+"px",height:image.offsetHeight+"px"});
+  const radius=4*Math.max(w/image.offsetWidth,h/image.offsetHeight);
+  svg.innerHTML='<polygon points="'+points.join(" ")+'" fill="#26c9cf44" stroke="#ffca55" stroke-width="'+radius/2+'"/>'+
+   points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="'+radius+'" fill="#ffca55"/>').join("");
+ }
+ function update(){
+  input.value=points.length?JSON.stringify(points):"";
+  paint();
+ }
+ input.oninput=()=>{
+  try{
+   const a=JSON.parse(input.value);
+   points=Array.isArray(a)&&a.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))?a:[];
+  }catch{points=[]}
+  paint();
+ };
+ form.querySelector("[data-undo]").onclick=()=>{points.pop();update()};
+ form.querySelector("[data-reset]").onclick=()=>{points=[];update()};
+ image.style.cursor="crosshair";
+ image.onload=paint;
+ image.onclick=e=>{
+  const box=image.getBoundingClientRect(),w=image.naturalWidth,h=image.naturalHeight;
+  const scale=Math.min(box.width/w,box.height/h);
+  const x=Math.floor((e.clientX-box.left-box.width/2)/scale+w/2);
+  const y=Math.floor((e.clientY-box.top-box.height/2)/scale+h/2);
+  if(x>=0&&x<w&&y>=0&&y<h){
+   form.closest("details").open=true;
+   points.push([x,y]);update();
+  }
+ };
+ const observer=new ResizeObserver(()=>{if(!image.isConnected)observer.disconnect();else paint()});
+ observer.observe(image);
+}
 function reportForm(key){
- return '<details><summary>空间统计与精度报告</summary><form data-job="'+key+'"><p>范围留空统计全图。也可按顺序填写凸多边形顶点，坐标从左上角 (0,0) 开始，先列后行。</p><label>像素范围 <input name="roi" placeholder="[[0,0],[50,0],[50,50],[0,50]]"></label><p>可选同网格的单通道 0/255 PNG 真值掩膜。变化检测以新增与减少的并集为前景。请先确认空间配准。</p><input aria-label="参考掩膜" type="file" accept=".png"><button>生成并归档报告</button> <output></output></form></details>';
+ return '<details><summary>空间统计与精度报告</summary><form data-job="'+key+'"><p>单击上图添加凸多边形顶点，留空统计全图。也可按顺序填写凸多边形顶点，坐标从左上角 (0,0) 开始，先列后行。</p><button type="button" data-undo>撤销顶点</button> <button type="button" data-reset>清空范围</button> <label>像素范围 <input name="roi" placeholder="[[0,0],[50,0],[50,50],[0,50]]"></label><p>可选同网格的单通道 0/255 PNG 真值掩膜。变化检测以新增与减少的并集为前景。请先确认空间配准。</p><input aria-label="参考掩膜" type="file" accept=".png"><button>生成并归档报告</button> <output></output></form></details>';
 }
 $("results").onsubmit=handle(async event=>{
  const form=event.target, data=new FormData(form),file=form.querySelector("input[type=file]").files[0];
@@ -100,6 +145,7 @@ function render(rows){
   const explanation=r.type==="变化监测"?"橙色新增，蓝色减少，绿色共有。变化只统计共同有效区。":r.type==="道路提取"?"树冠、阴影可能造成路面断裂。":r.type==="建筑物提取"?"相连屋顶可能合并，斑块数不等于楼栋数。":"候选范围需对照调查记录，空结果不能证明没有耕地。";
   return '<article class="panel"><h2>'+escapeHTML(r.type+"　"+r.key+"　"+state)+'</h2>'+(state==="完成"?'<div class="result"><div class="stack"><img src="'+src+'" alt="结果图层"><img class="overlay" src="/api/catalog/'+Number(r.image)+'/preview" alt=""></div><div>'+layer+(headline!=null?'<b>'+Number(headline).toLocaleString()+' 像素</b>':'')+stats+'<p>'+explanation+'</p><a download="'+r.key+'.png" href="'+src+'">下载结果图层</a></div></div>'+reportForm(r.key):state==="失败"?stats:"")+'</article>';
  }).join("");
+ $("results").querySelectorAll("form[data-job]").forEach(bindPolygon);
  $("results").querySelectorAll("input[type=range]").forEach(slider=>slider.oninput=()=>{
   slider.closest(".result").querySelector(".overlay").style.opacity=slider.value/100;
  });
@@ -215,3 +261,119 @@ $("season").onsubmit=handle(async event=>{
  }catch(e){$("study").textContent="";throw e}
  finally{button.disabled=false}
 });
+
+// GIS panels share the same C++ endpoints in the desktop and embedded views.
+const toolsApi=(op,data)=>api("/tools/"+op,data);
+const optionsFor=rows=>rows.map(([id,name])=>'<option value="'+escapeHTML(id)+'">'+escapeHTML(name)+'</option>').join("");
+let geoUrl,geoVersion=0;
+function clearGeo(){
+ ++geoVersion;
+ if(geoUrl)URL.revokeObjectURL(geoUrl);
+ $("geoOutput").replaceChildren();
+}
+async function loadTools(){
+ clearGeo();
+ const mode=$("operation").value, pairMode=mode==="pair", fence=mode==="fence";
+ $("materialsPanel").hidden=mode!=="materials";
+ $("downloadsPanel").hidden=mode!=="downloads";
+ $("geoForm").hidden=["materials","downloads"].includes(mode);
+ if(mode==="downloads")return loadDownloads();
+ if(mode==="materials"){
+  const list=await toolsApi("materials");
+  $("materialsList").innerHTML=table(["资料","类型","字节","查看"],list.map(([id,name,kind,size])=>
+   ['<a download="'+escapeHTML(name)+'" href="/tools/material/'+id+'">'+escapeHTML(name)+'</a>',escapeHTML(kind),size,
+    kind==="参考掩膜"?'<img alt="掩膜" width="92" src="/tools/material/'+id+'">':'<button data-geometry="'+id+'">查看范围</button>']));
+  return;
+ }
+ $("secondImage").hidden=!pairMode;
+ $("spectralFields").hidden=mode!=="ecology";
+ $("boundsLabel").hidden=$("archiveLabel").hidden=pairMode;
+ $("buildingLabel").hidden=!fence;
+ const images=await desk("search",{}),grid=$("gridImage"),old=grid.value;
+ grid.innerHTML=optionsFor(images.map(i=>[i.id,i.name+" · "+i.date+" · "+i.bands+" 波段"]));
+ if(images.some(i=>String(i.id)===old))grid.value=old;
+ const history=fence?await desk("history"):[];
+ grid.onchange=()=>{
+  $("otherImage").innerHTML=optionsFor(images.filter(i=>i.id!==+grid.value).map(i=>[i.id,i.name+" · "+i.date]));
+  $("buildingJob").innerHTML=optionsFor(history.filter(r=>r.image===+grid.value&&r.key.startsWith("B")&&r.status==="completed").map(r=>[r.key.slice(1),r.key]))||'<option value="">无已完成的建筑任务</option>';
+ };
+ grid.onchange();
+ if(!pairMode){
+  const rows=(await toolsApi("materials")).filter(r=>r[2]===(fence?"保护区":"地块"));
+  $("boundary").innerHTML=optionsFor(fence?rows:[[0,"整幅影像"],...rows]);
+ }
+}
+$("operation").onchange=handle(loadTools);
+$("indexName").onchange=()=>{$("breaks").value=$("indexName").selectedIndex?"0,0.25,0.5":"0,25,75"};
+$("geoForm").onchange=clearGeo;
+$("geoForm").onsubmit=handle(async()=>{
+ clearGeo();
+ const seq=geoVersion,align=$("operation").value==="pair",image=+$("gridImage").value;
+ const nums=(id,n)=>{
+  const values=$(id).value.trim().split(/[,，\s]+/);
+  if(values.length!==n||values.some(x=>!x||!Number.isFinite(+x)))throw Error("请填写 "+n+" 个数字");
+  return values.map(Number);
+ };
+ const args=align?{grid:image,source:+$("otherImage").value}:{image,mode:$("operation").value==="fence"?"保护区":"光谱",
+  material:+$("boundary").value,task:+$("buildingJob").value,archive:$("saveAnalysis").checked};
+ if(args.mode==="光谱")Object.assign(args,{index:$("indexName").selectedIndex,bands:nums("channels",4),cuts:nums("breaks",3)});
+ if(align&&!args.source)throw Error("请先登记第二期影像");
+ const button=$("geoForm").querySelector("button");
+ button.disabled=true;
+ try{
+  const r=await fetch(align?"/api/native/pair":"/tools/analyze",{method:"POST",body:JSON.stringify(args)});
+  if(!r.ok)throw Error((await r.json()).error);
+  const blob=await r.blob();
+  if(seq!==geoVersion)return;
+  geoUrl=URL.createObjectURL(blob);
+  const out=$("geoOutput"),s=JSON.parse(r.headers.get("X-Analysis"));
+  out.innerHTML='<a href="'+geoUrl+'" download="'+(align?'aligned.tif':'analysis.png')+'">下载'+(align?'对齐后的 GeoTIFF':'分析图')+'</a>';
+  if(align)return;
+  out.innerHTML+='<p><img style="width:min(100%,580px)" alt="专题图" src="'+geoUrl+'"></p>';
+  out.innerHTML+=s.counts?'<p>浅褐至深绿依次为一至四级，灰色不参与统计。有效像元 '+s.valid+'</p>'+table(["等级","像元","占比"],s.counts.map((n,i)=>[i+1,n,(100*n/s.valid).toFixed(2)+"%"]))+
+   table(["线程数","耗时 (ms)"],s.ms.map((t,i)=>[2**i,t.toFixed(2)])):
+   table(["相交像元","连通图斑","平方米"],[[s.pixels,s.count,s.sqm??"无空间尺度"]]);
+ }finally{button.disabled=false}
+});
+$("materialForm").onsubmit=handle(async e=>{
+ await toolsApi("add",new FormData(e.target));e.target.reset();await loadTools();
+});
+$("materialsList").onclick=e=>{if(e.target.dataset.geometry)handle(async e=>{
+ const id=e.target.dataset.geometry;
+
+ const data=await api("/tools/material/"+id,null,"GET");
+ e.target.closest("td").textContent=(data.features?.length??1)+" 个几何对象";
+})(e)};
+async function loadDownloads(){
+ const d=await toolsApi("downloads");
+ for(const [id,field] of [["region",d.areas],["sceneDate",d.products]]){
+  const el=$(id),old=el.value;el.innerHTML=optionsFor(Object.keys(field).map(k=>[k,k]));
+  if(old in field)el.value=old;
+ }
+ $("downloadForm").hidden=d.offline;
+ $("downloadForm").onchange=()=>{$("sceneInfo").textContent=d.offline?"离线版仅可查看记录":"西南东北边界 "+d.areas[$("region").value]+" · "+d.products[$("sceneDate").value]};
+ $("downloadForm").onchange();
+ $("downloadList").innerHTML=table(["编号","样区与日期","状态","详情","操作"],d.jobs.map(([id,p,status,detail])=>
+  ["S"+id,escapeHTML(JSON.parse(p).join(" · ")),escapeHTML(status),escapeHTML(detail),["完成","失败"].includes(status)?'<button data-remove="'+id+'">移除记录</button>':""]));
+}
+$("downloadForm").onsubmit=handle(async()=>{
+ await native("enqueue",{kind:"下载",args:[$("region").value,$("sceneDate").value]});await loadDownloads();
+});
+$("updateDownloads").onclick=handle(loadDownloads);
+$("downloadList").onclick=handle(async e=>{
+ const id=+e.target.dataset.remove;
+ if(id&&confirm("只移除下载记录，保留影像？")){await native("delete",{id});await loadDownloads()}
+});
+$("validateFarm").onclick=handle(async()=>{
+ const data=await toolsApi("validate");
+ const rows=[...data.folds,{...data,fold:"汇总"}];
+ $("validation").innerHTML=table(["折次","样本","分类准确率","MAE (kg/ha)","RMSE (kg/ha)","R²"],rows.map(r=>
+  [r.fold,r.count,(100*r.accuracy).toFixed(1)+"%",...[r.metrics.mae,r.metrics.rmse,r.metrics.r2].map(n=>n?.toFixed(3)??"—")]))+
+  table(["实测类别","预测春小麦","预测冬小麦"],Object.entries(data.matrix).map(([k,v])=>[escapeHTML(k),v.春小麦||0,v.冬小麦||0]));
+});
+const panel=new URLSearchParams(location.search).get("panel");
+if([...$("operation").options].some(o=>o.value===panel)){
+ document.querySelector("header").hidden=true;
+ $("operation").parentElement.hidden=true;
+ $("operation").value=panel;page("tools");loadTools().catch(error);
+}

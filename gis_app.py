@@ -11,7 +11,7 @@ from rasterio.features import rasterize
 from rasterio.warp import transform_geom, reproject, Resampling
 import requests
 from survey_engine import binary
-from analysis_lab import execute,spectral
+from analysis_lab import execute
 import streamlit as st
 from PIL import Image
 
@@ -32,7 +32,14 @@ st.markdown("""<style>
 .stApp [data-testid="stCaptionContainer"] *,.stApp [data-testid="stCaptionContainer"] {color:#496574;}
 </style>""",unsafe_allow_html=True)
 mode = st.query_params.get("mode","assets")
-if mode in ("studio","building","road","downloads","samples","cropland","changes","crop-type","yield","jobs","layers"):
+def native_panel(name):
+    from streamlit.components.v1 import iframe
+    iframe(f"{API}/native.html?panel={name}",height=780,scrolling=True)
+
+if mode in ("ecology","pair","downloads"):
+    native_panel(mode)
+    st.stop()
+if mode in ("studio","building","road","samples","cropland","changes","crop-type","yield","jobs","layers"):
     from survey_panel import panel
     try:
         panel(mode)
@@ -159,32 +166,8 @@ def run():
                 st.success("原始波段与显示预览均已登记。")
         return
     if mode=="assets":
-        page=st.radio("资料管理",["已有资料","上传资料","在影像上绘制"],horizontal=True)
-        if page=="已有资料":
-            records={r[0]:r[1:] for r in db.execute("SELECT id,kind,name FROM materials ORDER BY id DESC")}
-            if not records:
-                st.info("资料库为空，可选择上传资料或在影像上绘制。")
-                return
-            mid=st.selectbox("选择参考文件",list(records),format_func=lambda i:" · ".join(records[i]))
-            kind,name=records[mid]
-            data=db.execute("SELECT content FROM materials WHERE id=?",(mid,)).fetchone()[0]
-            if kind=="参考掩膜":st.image(data,width=360)
-            else:st.caption(f"包含 {len(geometry(data))} 个几何对象")
-            st.download_button("下载 "+name,data,file_name=name)
-            return
-        if page=="上传资料":
-            kind=st.selectbox("资料类型",["保护区","道路","地块","参考掩膜"])
-            f=st.file_uploader("经纬度 GeoJSON 或黑白参考 PNG",type=["png"] if kind=="参考掩膜" else ["geojson","json"])
-            if f and st.button("登记资料"):
-                data=f.getvalue()
-                if kind=="参考掩膜":
-                    if not np.isin(np.asarray(Image.open(io.BytesIO(data)).convert("L")),[0,255]).all():raise ValueError("参考掩膜需要为黑白二值图。")
-                else:
-                    from shapely.geometry import shape
-                    gs=[shape(g) for g in geometry(data)]
-                    allowed=["LineString","MultiLineString"] if kind=="道路" else ["Polygon","MultiPolygon"]
-                    if not gs or any(g.is_empty or not g.is_valid or g.geom_type not in allowed or g.bounds[0]<-180 or g.bounds[2]>180 or g.bounds[1]<-90 or g.bounds[3]>90 for g in gs):raise ValueError("几何类型、范围或拓扑无效。")
-                db.execute("INSERT INTO materials(name,kind,content) VALUES(?,?,?)",(f.name,kind,data));db.commit();st.success("已登记")
+        if st.radio("资料管理",["资料库与上传","在影像上绘制"],horizontal=True)=="资料库与上传":
+            native_panel("materials")
             return
     if mode=="quality":
         a=mask_from_file("预测掩膜")
@@ -267,15 +250,6 @@ def run():
                 db.execute("INSERT INTO notes(image_id,x,y,note) VALUES(?,?,?,?)",(item["image_id"],x,y,note.strip()));db.commit()
             st.table([dict(zip(["列","行","意见"],r)) for r in db.execute("SELECT x,y,note FROM notes WHERE image_id=?",(item["image_id"],))])
             return
-        if mode=="pair":
-            choices=[i for i in items if i["image_id"]!=item["image_id"]]
-            if not choices:st.info("请再登记一期影像。");return
-            other=st.selectbox("待对齐影像",choices,format_func=lambda i:i["name"])
-            if st.button("重投影到当前影像网格"):
-                r=requests.post(API+"/api/native/pair",json={"grid":item["image_id"],"source":other["image_id"]},timeout=120)
-                if not r.ok:raise ValueError(r.json()["error"])
-                st.download_button("下载对齐后的 GeoTIFF",r.content,"aligned.tif")
-            return
         if mode=="roads":
             st.caption("按已登记的道路中心线生成参考范围，模拟栅格中的通断。仅用于课堂实验。")
             source=st.radio("路网来源",["影像模型提取","道路矢量"])
@@ -330,35 +304,6 @@ def run():
             st.write("逐像素一致",data["identical"],"本次加速比",round(data["serial_ms"]/max(data["parallel_ms"],0.000001),3))
             report(item,"C++ 并行实验",data)
             return
-        op=st.selectbox("指数",["ExG","NDVI","NDWI"])
-        if ds.count<2:raise ValueError("需要多个光谱波段。")
-        def band(label,default):
-            return ds.read(st.selectbox(label,list(ds.indexes),index=min(default,ds.count)-1),masked=True).astype("float32").filled(np.nan)
-        if op=="ExG":
-            r=band("红",1);g=band("绿",2);b=band("蓝",3)
-            channels=(r,g,b,b)
-        else:
-            if not st.checkbox("已从影像元数据确认近红外波段"):st.stop()
-            a=band("近红外" if op=="NDVI" else "绿",4 if op=="NDVI" else 2)
-            b=band("红" if op=="NDVI" else "近红外",1 if op=="NDVI" else 4)
-            channels=(b,a,a,a) if op=="NDVI" else (a,a,a,b)
-        values=spectral(np.stack(channels,axis=-1),op)[0]
-        if st.checkbox("限定地块范围"):
-            field=rasterize(shapes(ds,"地块"),out_shape=values.shape,transform=ds.transform).astype(bool)
-            values[~field]=np.nan
-        valid=np.isfinite(values)
-        if not valid.any():raise ValueError("范围内无有效像元。")
-        thresholds=st.text_input("三个递增分级阈值", "0,25,75" if op=="ExG" else "0,0.25,0.5")
-        cuts=np.array(list(map(float,thresholds.split(","))))
-        if len(cuts)!=3 or not np.all(np.diff(cuts)>0):raise ValueError("请填写三个递增阈值。")
-        from analysis_lab import grade
-        classes,counts=grade(values,cuts)
-        palette=np.array([[190,150,95],[220,205,128],[126,177,104],[40,119,84]],dtype="uint8")
-        rgb=palette[classes];rgb[~valid]=[224,230,235]
-        st.image(rgb,width=540,caption="由浅褐至深绿为一至四级，灰色为无效或范围外。")
-        st.table([{"等级":i+1,"像素":int(n),"占比":f"{n/counts.sum():.2%}"} for i,n in enumerate(counts)])
-        report(item,op+"分级统计",{"阈值":cuts.tolist(),"各级像素":counts.tolist(),"有效像素":int(valid.sum())})
-        st.download_button("下载分级图",save_png(rgb),"classes.png")
 try:run()
 except Exception as error: st.error(str(error))
 finally: db.close()

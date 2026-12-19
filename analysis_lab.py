@@ -115,19 +115,3 @@ def road_lab(base,blob,pid):
     buf=io.BytesIO()
     pic.save(buf,"PNG")
     st.download_button("下载路网模拟图",buf.getvalue(),"route.png")
-
-
-def grade(values,cuts):
-    import json
-    data=np.ascontiguousarray(values,dtype="<f4").ravel()
-    classes=np.zeros(data.size,np.uint8)
-    counts=np.zeros(4,np.int64)
-    for offset in range(0,len(data),2000000):
-        block=slice(offset,offset+2000000)
-        response=requests.post(API+"/native/grade",params={"cuts":json.dumps(cuts.tolist())},
-                               data=data[block].tobytes(),timeout=60)
-        response.raise_for_status()
-        classes[block]=np.frombuffer(response.content,dtype=np.uint8)
-        counts+=np.asarray(json.loads(response.headers["X-Counts"]))
-    classes[classes==255]=0  # Display invalid pixels in the separate NoData layer.
-    return classes.reshape(values.shape),counts

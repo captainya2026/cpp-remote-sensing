@@ -16,22 +16,6 @@ def panel(mode):
         def launch(kind,args):
             if st.button("提交"+kind):
                 st.success(f"专题任务 S{engine.enqueue(db,kind,args)} 已登记")
-        if mode=="downloads":
-            st.caption("美国 NAIP 公共领域正射影像 · RGB 与近红外 · Microsoft Planetary Computer")
-            area=st.selectbox("教学样区",list(engine.AREAS))
-            st.write("西、南、东、北边界",engine.AREAS[area])
-            date=st.selectbox("采集日期",list(engine.PRODUCTS))
-            st.caption("产品编号 · "+engine.PRODUCTS[date])
-            launch("下载",[area,date])
-            st.button("刷新下载进度")
-            for r in db.execute("SELECT id,params,status,detail FROM runs WHERE kind='下载' ORDER BY id DESC LIMIT 10"):
-                label=" · ".join(json.loads(r["params"]))
-                with st.expander(f"下载 S{r['id']} · {label} · {r['status']}"):
-                    if r["detail"]:st.write(json.loads(r["detail"]))
-                    if r["status"] in ("完成","失败") and st.button("移除下载记录，保留影像",key=f"drop-download-{r['id']}"):
-                        engine.native("delete",dict(id=r["id"]))
-                        st.rerun()
-            return
         if mode=="layers":
             from case_view import layers
             return layers(db,items)
@@ -69,11 +53,15 @@ def panel(mode):
                 if not file:return
                 mask=file.getvalue()
             else:
-                with closing(engine.sqlite3.connect(engine.ROOT/"data/survey.sqlite3")) as gis:
-                    plots={r[0]:r[1:] for r in gis.execute("SELECT id,name,content FROM materials WHERE kind='地块'")}
+                tools=engine.API.removesuffix("/api")+"/tools/"
+                response=engine.requests.post(tools+"materials",timeout=10)
+                response.raise_for_status()
+                plots={i:name for i,name,kind_name,_ in response.json() if kind_name=="地块"}
                 if not plots:st.info("需要已登记的地块边界");return
-                plot=st.selectbox("地块",list(plots),format_func=lambda k:plots[k][0])
-                obj=json.loads(plots[plot][1])
+                plot=st.selectbox("地块",list(plots),format_func=plots.get)
+                response=engine.requests.get(tools+f"material/{plot}",timeout=15)
+                response.raise_for_status()
+                obj=response.json()
                 gs=[f["geometry"] for f in obj["features"]] if "features" in obj else [obj.get("geometry",obj)]
                 meta.update(plot=plot,geometry=gs,year=st.number_input("年份",1900,2100,2025),season=st.text_input("季次","第一季"),bands=[st.number_input("红波段",1,100,1),st.number_input("近红外波段",1,100,4)])
                 crop=st.text_input("实地作物名称（分类待预测可空）")

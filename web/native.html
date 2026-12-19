@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>遥感空间决策平台 · 本地工作台</title><link rel="stylesheet" href="native.css"><script defer src="native.js"></script></head>
 <body>
-<header><div class="wrap bar"><strong>遥感空间决策平台</strong><nav aria-label="工作区"><button data-page="work">影像解译</button><button data-page="farm">农田试验</button><button data-page="assets">影像库</button><button data-page="jobs">任务记录</button></nav><span id="service">正在连接</span></div></header>
+<header><div class="wrap bar"><strong>遥感空间决策平台</strong><nav aria-label="工作区"><button data-page="work">影像解译</button><button data-page="farm">农田试验</button><button data-page="assets">影像库</button><button data-page="tools">空间分析</button><button data-page="jobs">任务记录</button></nav><span id="service">正在连接</span></div></header>
 <main class="wrap">
 <div role="alert" id="alert" hidden></div>
 <section id="work">
@@ -17,6 +17,7 @@
 <p id="hint"></p><button class="go" id="run">开始分析</button><p role="status" id="progress"></p></aside></div>
 <div id="results"></div></section>
 <section id="farm" hidden>
+<details><summary>小麦分类与估产验证</summary><p>按品种分为四折，同一品种不会同时参与训练和测试。结果仅代表本试验数据。</p><button id="validateFarm">运行四折验证</button><div id="validation"></div></details>
 <div class="heading"><h1>农田试验</h1><a download href="plots.csv">下载地块 CSV 模板</a></div>
 <div class="panel"><h2>作物分类与单产估计</h2>
 <p>AGIcam 2022 春小麦与冬小麦试验。按品种留出测试地块，用 8 周 NDVI 曲线判断类别，再按预测类别拟合均值、峰值与单产的关系。单位为 kg/ha。</p>
@@ -38,6 +39,28 @@
 <p>选择上方检索范围内的影像，上传同尺寸黑白 PNG。变化任务按先后顺序选择两期已对齐影像。</p>
 <form id="label-form"><div class="row"><select name="kind" id="kind" aria-label="任务"><option>建筑物提取</option><option>道路提取</option><option>耕地提取</option><option>变化监测</option></select><select id="first" aria-label="原图或前期"></select><select id="second" aria-label="后期" hidden></select></div>
 <p class="row"><label>标注来源 <input id="origin" required></label><label>版本 <input id="revision" value="1" required size="5"></label><input aria-label="标签" type="file" name="mask" required accept=".png"><button class="go">登记样本</button></p></form><div id="label-list"></div></details></section>
+<section id="tools" hidden>
+<h1>空间分析</h1>
+<label>操作 <select id="operation"><option value="ecology">光谱分级</option><option value="fence">保护区核查</option><option value="pair">双期空间对齐</option><option value="materials">参考资料</option><option value="downloads">教学影像下载</option></select></label>
+<form id="geoForm">
+<label>基准影像 <select id="gridImage" required></select></label>
+<label id="secondImage">待对齐影像 <select id="otherImage"></select></label>
+<label id="boundsLabel">统计范围 <select id="boundary"></select></label>
+<label id="buildingLabel">建筑成果 <select id="buildingJob"></select></label>
+<div id="spectralFields">
+<label>光谱指数 <select id="indexName"><option>ExG</option><option>NDVI</option><option>NDWI</option><option>GNDVI</option><option>SAVI</option></select></label>
+<label>红、绿、蓝、近红外波段序号 <input id="channels" value="1,2,3,4"></label>
+<label>三个递增阈值 <input id="breaks" value="0,25,75"></label>
+<p>请核对影像波段顺序。ExG 只使用前三项，其他指数需真实近红外波段。SAVI 仅适用于已换算为 0 到 1 反射率的数据。</p></div>
+<label id="archiveLabel"><input type="checkbox" id="saveAnalysis">归档统计到专题成果</label>
+<button>运行分析</button>
+</form>
+<div id="geoOutput" aria-live="polite"></div>
+<div id="materialsPanel"><p>上传 WGS84 经纬度 GeoJSON，或黑白二值 PNG 掩膜。</p>
+<form id="materialForm"><select name="kind" aria-label="资料类别"><option>地块</option><option>保护区</option><option>道路</option><option>参考掩膜</option></select><input type="file" required name="file" aria-label="资料文件" accept=".png,.json,.geojson"><button>登记资料</button></form><div id="materialsList"></div></div>
+<div id="downloadsPanel"><p>美国 NAIP 公共领域正射影像 · Microsoft Planetary Computer</p>
+<form id="downloadForm"><label>样区 <select id="region"></select></label><label>采集日期 <select id="sceneDate"></select></label><button>加入下载队列</button></form><p id="sceneInfo"></p><button id="updateDownloads">刷新进度</button><div id="downloadList"></div></div>
+</section>
 <section id="jobs" hidden><div class="heading"><h1>任务记录</h1><button id="refresh">刷新状态</button></div>
 <p>显示建筑物、道路、耕地和变化监测任务。编号 B 表示建筑任务，S 表示专题任务。</p>
 <div id="records"></div><h2>空间分析报告</h2><p>报告独立保存，删除原任务后仍可查阅。可在报告列表中单独删除。</p><div id="reports"></div><details><summary>最近 30 条状态变更（UTC）</summary><div id="events"></div></details></section>
