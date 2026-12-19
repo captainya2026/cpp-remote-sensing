@@ -92,8 +92,11 @@ class FarmStudy {
         return plots;
     }
 public:
+    static Json training(){return sample();}
     static Json run(const std::string& input){
-        auto plots=input.empty()?sample():uploaded(input);
+        return predict(input.empty()?sample():uploaded(input),input.empty());
+    }
+    static Json predict(Json plots,bool reference){
         std::map<std::string,Json> truth;
         for(auto& p:plots)if(p["test"].get<bool>()){
             truth[p.at("id").get<std::string>()]=p;
@@ -108,12 +111,12 @@ public:
             correct+=p["label"]==p["actual"];
             pairs.push_back({p["observed"],p["yield"]});
             std::ostringstream svg;
-            svg<<"<svg viewBox='0 0 224 66' role='img' aria-label='八周 NDVI 曲线'><path stroke='#d6e1e7' d='M0 33H224'/><polyline fill='none' stroke='#087c78' stroke-width='3' points='";
-            int i=0;for(double x:ref.at("x"))svg<<7+i++*30<<","<<33-30*x<<" ";
+            svg<<"<svg viewBox='0 0 224 66' role='img' aria-label='NDVI 时序曲线'><path stroke='#d6e1e7' d='M0 33H224'/><polyline fill='none' stroke='#087c78' stroke-width='3' points='";
+            int i=0;for(double x:ref.at("x"))svg<<7+i++*210./(ref.at("x").size()-1)<<","<<33-30*x<<" ";
             svg<<"'/></svg>";p["chart"]=svg.str();
         }
         return {{"rows",result},{"count",plots.size()},{"metrics",MathematicalAnalysis::errors(pairs)},
-            {"accuracy",input.empty()?Json(double(correct)/result.size()):Json(nullptr)}};
+            {"accuracy",reference?Json(double(correct)/result.size()):Json(nullptr)}};
     }
 };
 }

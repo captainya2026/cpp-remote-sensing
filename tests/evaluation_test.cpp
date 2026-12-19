@@ -1,3 +1,4 @@
+#include "../backend/season.hpp"
 #include "../backend/evaluation.hpp"
 #include <iostream>
 void check(bool ok){if(!ok)throw std::runtime_error("evaluation mismatch");}
@@ -21,5 +22,18 @@ int main(){
     invalid([]{audit::zone({5,5},{{0,0},{5,0},{2,2}});});
     invalid([]{audit::zone({5,5},{{0,0},{3,3},{0,3},{3,0}});});
     invalid([]{audit::zone({5,5},{{1,1},{2,2}});});
+    using remote::Json;
+    Json data={{"labels","plot,crop,yield_kg_ha\nA,wheat,3000\nB,,\n"}};
+    for(auto day:{"2024-04-01","2024-02-29","2024-03-01"})
+        data["observations"].push_back({{"name",day},{"values",{{"A",0.5},{"B",0.2}}}});
+    auto season=remote::Season::assemble(data);
+    check(season["dates"][0]=="2024-02-29"&&season["plots"][1]["test"]==true);
+    data["observations"][0]["name"]="2023-02-29";
+    invalid([&]{remote::Season::assemble(data);});
+    data["observations"][0]["name"]="2024-02-29";
+    invalid([&]{remote::Season::assemble(data);});
+    data["observations"][0]["name"]="2024-04-01";
+    data["labels"]="plot,crop,yield_kg_ha\nA,wheat,3000\nA,,\n";
+    invalid([&]{remote::Season::assemble(data);});
     std::cout<<"evaluation OK\n";
 }

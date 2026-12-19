@@ -80,6 +80,7 @@ target_sources(remote_backend PRIVATE backend/image_engine.cpp backend/geodata.c
 target_sources(remote_backend PRIVATE backend/reports.cpp)
 if(BUILD_TESTING)
     add_executable(evaluation_test tests/evaluation_test.cpp)
+    target_include_directories(evaluation_test PRIVATE "${CMAKE_BINARY_DIR}")
     target_compile_features(evaluation_test PRIVATE cxx_std_17)
     target_link_libraries(evaluation_test PRIVATE opencv_core opencv_imgproc)
     if(MSVC)

@@ -1,3 +1,4 @@
+#include "season.hpp"
 #pragma once
 #include "math_analysis.hpp"
 #include "geodata.hpp"
@@ -30,16 +31,8 @@ public:
         std::string bytes(length,'\0');
         stream.read(bytes.data(),length);
         GeoRaster raster(std::move(bytes));
-        auto& plots=request.at("plots");
-        if(!raster.referenced||!plots.is_object()||plots.empty()||plots.size()>5000)
-            throw std::invalid_argument("缺少坐标信息或地块数量无效");
-        Json result;
-        for(auto& [key,geometry]:plots.items()){
-            double value=raster.medianIndex(geometry.dump(),request.at("red"),request.at("nir"));
-            if(!std::isfinite(value))throw std::invalid_argument("地块 "+key+" 缺少有效观测");
-            result[key]=value;
-        }
-        return result;
+        auto plots=request.contains("geo")?Season::boundaries(request.at("geo")):request.at("plots");
+        return Season::extract(raster,plots,request.at("red"),request.at("nir"));
     }
 
     // Winnipeg, optical features f99..f174. Positive label for train, negative for holdout.

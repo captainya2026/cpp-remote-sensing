@@ -1,3 +1,4 @@
+#include "season.hpp"
 #include "spatial_catalog.hpp"
 #include "farm_study.hpp"
 #include "image_engine.hpp"
@@ -88,7 +89,15 @@ void register_desktop(httplib::Server& server){
         try{
             auto op=r.matches[1].str();
             Json out;
-            if(op=="farm")out=FarmStudy::run(r.body);
+            if(op=="observe"){
+                auto geo=Season::boundaries(Json::parse(r.form.get_field("geo")));
+                GeoRaster raster(r.form.get_file("image").content);
+                out=Season::extract(raster,geo,std::stoi(r.form.get_field("red")),std::stoi(r.form.get_field("nir")));
+            }else if(op=="season"){
+                auto data=Season::assemble(Json::parse(r.body));
+                out=FarmStudy::predict(data.at("plots"),false);
+                out["dates"]=data["dates"];
+            }else if(op=="farm")out=FarmStudy::run(r.body);
             else if(op=="search")out=SpatialCatalog().search(Json::parse(r.body));
             else if(op=="check")out=SpatialCatalog().inspect();
             else if(op=="backup")out=SpatialCatalog().backup();

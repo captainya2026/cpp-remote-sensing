@@ -1,3 +1,4 @@
+#include "farm_study.hpp"
 #include <opencv2/imgcodecs.hpp>
 #include "worker_pool.hpp"
 #define NOMINMAX
@@ -181,6 +182,50 @@ public:
         if(kind=="变化监测")return change(db,id,args.at(1));
         if(kind=="作物分类"||kind=="作物估产")return predict(db,kind,id);
         throw invalid_argument("不支持的任务");
+    }
+};
+class JobCatalog {
+    Database db;
+    std::map<Id,std::string> images;
+    static std::string category(const std::string& raw){
+        static const std::map<std::string,std::string> aliases={
+            {"公开分类实验","作物分类"},{"自有影像分类","作物分类"},
+            {"自有影像估产","作物估产"},{"大麦跨年估产","作物估产"},{"小麦估产验证","作物估产"}};
+        auto it=aliases.find(raw);
+        return it==aliases.end()?raw:it->second;
+    }
+    std::string describe(const std::string& kind,const std::string& raw){
+        auto args=Json::parse(raw,nullptr,false);
+        if(!args.is_array())return raw;
+        std::string source;
+        for(auto& a:args){
+            if(!source.empty())source+=" → ";
+            if(a.is_number_integer()){
+                auto id=a.get<Id>();
+                if(kind=="作物分类"||kind=="作物估产")source+="样本 "+std::to_string(id);
+                else source+=images.count(id)?images.at(id):std::to_string(id);
+            }else source+=a.is_string()?a.get<std::string>():a.dump();
+        }
+        return source;
+    }
+public:
+    Json list(){
+        Json rows=Json::array();
+        Statement names(db.db,"SELECT id,name FROM images");
+        while(names.step())images.emplace(names.number(0),names.text(1));
+        Statement runs(db.db,"SELECT id,kind,params,status,COALESCE(code,'S'||id) FROM runs ORDER BY id DESC");
+        while(runs.step()){
+            auto kind=category(runs.text(1));
+            static const std::set<std::string> allowed={"建筑物提取","道路提取","耕地提取","变化监测","作物分类","作物估产"};
+            if(allowed.count(kind))rows.push_back({"S",runs.number(0),runs.text(4),kind,describe(kind,runs.text(2)),runs.text(3)});
+        }
+        Statement builds(db.db,R"(SELECT t.id,COALESCE(t.code,CAST(t.id AS TEXT)),i.name,
+            CASE t.state WHEN 'queued' THEN '排队' WHEN 'running' THEN '运行中'
+            WHEN 'completed' THEN '完成' WHEN 'failed' THEN '失败' ELSE t.state END
+            FROM tasks t JOIN building_cases b ON b.task=t.id JOIN images i ON i.id=t.image_id
+            WHERE t.requested_threshold='buildings' ORDER BY t.id DESC)");
+        while(builds.step())rows.push_back({"B",builds.number(0),builds.text(1),"建筑物提取",builds.text(2),builds.text(3)});
+        return rows;
     }
 };
 class Scheduler : public analysis::JobSource {
@@ -447,6 +492,9 @@ void install(httplib::Server& server){
                 else if(op=="weekly")result=MathematicalAnalysis::weekly(input);
                 else if(op=="fit")result=MathematicalAnalysis::fit(input);
                 else if(op=="errors")result=MathematicalAnalysis::errors(input);
+                else if(op=="jobs")result=JobCatalog().list();
+                else if(op=="training")result=FarmStudy::training();
+                else if(op=="series")result=Season::assemble(input);
                 else if(op=="features")result=featureSeries(input);
                 else throw invalid_argument("未知请求");
             }
