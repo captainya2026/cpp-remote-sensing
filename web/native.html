@@ -33,15 +33,32 @@
 <div id="study" aria-live="polite"></div></section>
 <section id="assets" hidden>
 <div class="heading"><h1>影像库</h1><button id="backup">备份数据库</button></div>
+<details class="panel" id="uploadPanel"><summary>导入并登记影像</summary>
+<form id="uploadImage"><p>GeoTIFF 上限 64 MiB、1600 万像素，其他影像上限 10 MiB。原始文件与显示预览分别保存。</p>
+<label>影像 <input name="image" type="file" required accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,.webp"></label>
+<label>样区 <input name="area"></label><label>采集日期 <input type="date" name="date"></label>
+<label><input id="stretch" type="checkbox">指定 TIFF 显示波段，按 2% 至 98% 分位拉伸</label>
+<fieldset id="displayBands" disabled hidden><legend>显示波段</legend>
+<label>红 <input type="number" name="red" min="1" value="1"></label><label>绿 <input type="number" name="green" min="1" value="2"></label><label>蓝 <input type="number" name="blue" min="1" value="3"></label></fieldset>
+<button>登记影像</button><output></output></form></details>
 <form id="find" class="panel row"><label>WGS84 范围（西、南、东、北）<input id="bbox" placeholder="-93.66,42.01,-93.64,42.03"></label><button class="go">空间检索</button><button type="button" id="reset">显示全部</button></form>
 <p id="health"></p><p id="saved" role="status"></p><div id="inventory"></div>
 <details class="panel"><summary>样本与标签管理</summary>
 <p>选择上方检索范围内的影像，上传同尺寸黑白 PNG。变化任务按先后顺序选择两期已对齐影像。</p>
-<form id="label-form"><div class="row"><select name="kind" id="kind" aria-label="任务"><option>建筑物提取</option><option>道路提取</option><option>耕地提取</option><option>变化监测</option></select><select id="first" aria-label="原图或前期"></select><select id="second" aria-label="后期" hidden></select></div>
-<p class="row"><label>标注来源 <input id="origin" required></label><label>版本 <input id="revision" value="1" required size="5"></label><input aria-label="标签" type="file" name="mask" required accept=".png"><button class="go">登记样本</button></p></form><div id="label-list"></div></details></section>
+<form id="label-form"><div class="row"><select name="kind" id="kind" aria-label="任务"><option>建筑物提取</option><option>道路提取</option><option>耕地提取</option><option>变化监测</option><option>作物分类</option><option>作物估产</option></select><select id="first" aria-label="原图或前期"></select><select id="second" aria-label="后期" hidden></select></div>
+<fieldset id="farmLabel" hidden><legend>农业调查</legend>
+<label>同年影像（多选，至少三个日期） <select id="seasonImages" multiple size="5"></select></label>
+<label>地块 <select id="fieldId"></select></label>
+<label>年份 <input type="number" id="surveyYear" value="2025" min="1900" max="2100"></label>
+<label>季次 <input id="seasonName" value="第一季"></label>
+<label>红光 <input type="number" id="sampleRed" value="1" min="1"></label>
+<label>近红外 <input type="number" id="sampleNir" value="4" min="1"></label>
+<label>作物（分类待预测可空） <input id="surveyCrop"></label>
+<div id="yieldFields"><label>实测单产（待预测留空） <input id="surveyYield" type="number" min="0" step="any"></label>
+<select id="yieldUnit" aria-label="单产单位"><option>kg/ha</option><option>吨/公顷</option><option>公斤/亩</option></select></div></fieldset><p class="row"><label>标注来源 <input id="origin" required></label><label>版本 <input id="revision" value="1" required size="5"></label><input aria-label="标签" type="file" name="mask" required accept=".png"><button class="go">登记样本</button></p></form><div id="label-list"></div></details></section>
 <section id="tools" hidden>
 <h1>空间分析</h1>
-<label>操作 <select id="operation"><option value="ecology">光谱分级</option><option value="fence">保护区核查</option><option value="pair">双期空间对齐</option><option value="materials">参考资料</option><option value="downloads">教学影像下载</option></select></label>
+<label>操作 <select id="operation"><option value="roads">道路阻断模拟</option><option value="review">图斑复核</option><option value="quality">掩膜质检</option><option value="scenes">卫星场景分类</option><option value="ecology" selected>光谱分级</option><option value="fence">保护区核查</option><option value="pair">双期空间对齐</option><option value="materials">参考资料</option><option value="downloads">教学影像下载</option></select></label>
 <form id="geoForm">
 <label>基准影像 <select id="gridImage" required></select></label>
 <label id="secondImage">待对齐影像 <select id="otherImage"></select></label>
@@ -53,15 +70,39 @@
 <label>三个递增阈值 <input id="breaks" value="0,25,75"></label>
 <p>请核对影像波段顺序。ExG 只使用前三项，其他指数需真实近红外波段。SAVI 仅适用于已换算为 0 到 1 反射率的数据。</p></div>
 <label id="archiveLabel"><input type="checkbox" id="saveAnalysis">归档统计到专题成果</label>
-<button>运行分析</button>
+<div id="roadInputs" hidden>
+<label>路网 <select id="roadSource"></select></label>
+<p>课堂模拟，网格距离不代表实地通行条件。首次运行自动选点，随后可在图上选择起点、终点或添加多个阻断点。</p>
+<label>点击设置 <select id="pickMode"><option value="block">阻断点</option><option value="start">起点</option><option value="end">终点</option></select></label>
+<label>阻断半径（格）<input type="number" id="radius" min="0" max="100" value="3"></label>
+<button type="button" id="undoBlock">撤回阻断</button> <button type="button" id="resetRoad">自动选点</button>
+<p id="points"></p></div>
+<div id="reviewInputs" hidden>
+<p>单击影像定位，或输入从 0 开始的像素坐标。红点表示当前位置。</p>
+<div style="position:relative;width:min(100%,700px)"><img id="reviewImage" alt="复核底图" style="display:block;width:100%;cursor:crosshair"><span id="marker" style="position:absolute;transform:translate(-50%,-50%);pointer-events:none;background:#dc3434;border:2px solid white;border-radius:50%;width:12px;height:12px"></span></div>
+<label>列 <input type="number" id="reviewX" min="0" value="0"></label><label>行 <input type="number" id="reviewY" min="0" value="0"></label>
+<label>复核意见 <input id="noteText" maxlength="950"></label></div><button type="submit">运行分析</button>
 </form>
+<form id="qualityPanel" hidden>
+<label>预测掩膜 <input required type="file" accept=".png" name="prediction"></label>
+<label>参考掩膜（可选） <input type="file" accept=".png" name="reference"></label>
+<label>最小面积（像素） <input name="minimum" type="number" min="1" max="100000" value="8" required></label>
+<label>闭运算半径 <input name="radius" type="number" min="0" max="8" value="0" required></label>
+<button>修整并评估</button></form>
 <div id="geoOutput" aria-live="polite"></div>
 <div id="materialsPanel"><p>上传 WGS84 经纬度 GeoJSON，或黑白二值 PNG 掩膜。</p>
-<form id="materialForm"><select name="kind" aria-label="资料类别"><option>地块</option><option>保护区</option><option>道路</option><option>参考掩膜</option></select><input type="file" required name="file" aria-label="资料文件" accept=".png,.json,.geojson"><button>登记资料</button></form><div id="materialsList"></div></div>
+<form id="materialForm"><select name="kind" aria-label="资料类别"><option>地块</option><option>保护区</option><option>道路</option><option>参考掩膜</option></select><input type="file" required name="file" aria-label="资料文件" accept=".png,.json,.geojson"><button>登记资料</button></form><details><summary>在有坐标的影像上绘制地块或保护区</summary>
+<label>底图 <select id="drawImage"></select></label>
+<p>依次点击边界顶点，至少三点。下载后可在上方登记。</p>
+<div style="position:relative;width:min(100%,760px)">
+<img id="drawBase" alt="边界底图" style="display:block;width:100%;cursor:crosshair">
+<svg id="drawOverlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><polygon fill="#46c89866" stroke="#ffcf46" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div>
+<button id="drawUndo">撤回顶点</button><button id="drawSave">下载 GeoJSON</button><span id="drawStatus"></span></details>
+<div id="materialsList"></div></div>
 <div id="downloadsPanel"><p>美国 NAIP 公共领域正射影像 · Microsoft Planetary Computer</p>
 <form id="downloadForm"><label>样区 <select id="region"></select></label><label>采集日期 <select id="sceneDate"></select></label><button>加入下载队列</button></form><p id="sceneInfo"></p><button id="updateDownloads">刷新进度</button><div id="downloadList"></div></div>
 </section>
 <section id="jobs" hidden><div class="heading"><h1>任务记录</h1><button id="refresh">刷新状态</button></div>
 <p>显示建筑物、道路、耕地和变化监测任务。编号 B 表示建筑任务，S 表示专题任务。</p>
-<div id="records"></div><h2>空间分析报告</h2><p>报告独立保存，删除原任务后仍可查阅。可在报告列表中单独删除。</p><div id="reports"></div><details><summary>最近 30 条状态变更（UTC）</summary><div id="events"></div></details></section>
+<div id="jobDetail" aria-live="polite"></div><div id="records"></div><h2>空间分析报告</h2><p>报告独立保存，删除原任务后仍可查阅。可在报告列表中单独删除。</p><div id="reports"></div><details><summary>已归档专题统计</summary><div id="archiveRows"></div></details><details><summary>最近 30 条状态变更（UTC）</summary><div id="events"></div></details></section>
 </main><footer class="wrap">本地教学版　/　C++ · GDAL · SQLite　　模型输出供课堂分析，需结合实地信息复核。</footer></body></html>

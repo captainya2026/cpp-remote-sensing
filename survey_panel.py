@@ -1,6 +1,6 @@
 import streamlit as st
 import survey_engine as engine
-from survey_engine import json,np,Image,io
+import json
 from contextlib import closing
 
 types=["建筑物提取","耕地提取","道路提取","变化监测","作物分类","作物估产"]
@@ -22,61 +22,6 @@ def panel(mode):
         if mode=="jobs":
             from task_list import jobs
             return jobs(db,items,types)
-        if mode=="samples":
-            kind=st.selectbox("案例",types)
-            records={r["id"]:r for r in db.execute("SELECT * FROM samples WHERE kind=? ORDER BY id DESC",(kind,))}
-            action=st.radio("操作",["登记样本",f"已登记（{len(records)}）"],horizontal=True)
-            if action!="登记样本":
-                if not records:
-                    st.info("该案例还没有标注记录。")
-                    return
-                n=st.selectbox("样本编号",list(records))
-                r=records[n]
-                meta=json.loads(r["meta"])
-                st.table({"属性":["输入影像","采集日期","标注来源","版本","地块","标签"],
-                    "内容":["、".join(items.get(i,{}).get("name",str(i)) for i in meta["ids"]),
-                    "、".join(str(d or "未知") for d in meta["dates"]),meta["source"],str(meta["version"]),
-                    str(meta.get("plot","—")),str(meta.get("label","参考掩膜"))]})
-                if r["mask"]:st.image(r["mask"],caption="参考掩膜",width=360)
-                with st.popover("删除样本"):
-                    if st.button("确认删除样本 "+str(n)):
-                        engine.requests.delete(engine.API.removesuffix("/api")+f"/desk/labels/{n}",timeout=15).raise_for_status()
-                        st.rerun()
-                return
-            ids=st.multiselect("按时间顺序勾选影像",list(items),format_func=describe)
-            source=st.text_input("标注来源或调查记录号")
-            version=st.text_input("标注版本","1")
-            meta=dict(ids=ids,source=source,version=version,dates=[items[i]["captured"] for i in ids])
-            mask=None
-            if kind in types[:4]:
-                file=st.file_uploader("参考二值掩膜",type=["png"])
-                if not file:return
-                mask=file.getvalue()
-            else:
-                tools=engine.API.removesuffix("/api")+"/tools/"
-                response=engine.requests.post(tools+"materials",timeout=10)
-                response.raise_for_status()
-                plots={i:name for i,name,kind_name,_ in response.json() if kind_name=="地块"}
-                if not plots:st.info("需要已登记的地块边界");return
-                plot=st.selectbox("地块",list(plots),format_func=plots.get)
-                response=engine.requests.get(tools+f"material/{plot}",timeout=15)
-                response.raise_for_status()
-                obj=response.json()
-                gs=[f["geometry"] for f in obj["features"]] if "features" in obj else [obj.get("geometry",obj)]
-                meta.update(plot=plot,geometry=gs,year=st.number_input("年份",1900,2100,2025),season=st.text_input("季次","第一季"),bands=[st.number_input("红波段",1,100,1),st.number_input("近红外波段",1,100,4)])
-                crop=st.text_input("实地作物名称（分类待预测可空）")
-                meta.update(crop=crop,label=crop)
-                if kind=="作物估产":
-                    value=st.number_input("实测单产（待预测可空）",min_value=0.0,value=None)
-                    unit=st.selectbox("单位",["kg/ha","吨/公顷","公斤/亩"])
-                    meta.update(raw=value,unit=unit,label=None if value is None else value*{"kg/ha":1,"吨/公顷":1000,"公斤/亩":15}[unit])
-            if st.button("登记样本"):
-                files={"kind":(None,kind),"meta":(None,json.dumps(meta,ensure_ascii=False))}
-                if mask:files["mask"]=("label.png",mask,"image/png")
-                response=engine.requests.post(engine.API.removesuffix("/api")+"/desk/labels",files=files,timeout=180)
-                if not response.ok:raise ValueError(response.json()["error"])
-                st.rerun()
-            return
         if mode in ("crop-type","yield"):
             kind=types[4 if mode=="crop-type" else 5]
             from practice import practice

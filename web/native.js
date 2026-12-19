@@ -196,22 +196,43 @@ $("example").onclick=handle(()=>study(""));
 $("csv").onchange=handle(async()=>{const f=$("csv").files[0];if(!f?.size)throw Error("请选择非空地块表");await study(await f.text())});
 async function labels(){
  const rows=await (await fetch("/desk/labels")).json();
- $("label-list").innerHTML=rows.length?table(["编号","任务","影像","来源","版本","操作"],rows.map(r=>[r.id,escapeHTML(r.kind),escapeHTML(r.ids.join(" → ")),escapeHTML(r.source),escapeHTML(r.version),'<button data-label="'+r.id+'">删除样本</button>'])):"暂无标注样本";
+ $("label-list").innerHTML=rows.length?table(["编号","任务","影像","地块与调查","来源","版本","操作"],rows.map(r=>[r.id,escapeHTML(r.kind),escapeHTML(r.ids.map((id,i)=>id+(r.dates?.[i]?" ("+r.dates[i]+")":"")).join(" → ")),escapeHTML(r.plot?[r.plot,r.year,r.season,r.crop,r.kind==="作物估产"&&r.label!=null?r.label+" kg/ha":""].filter(v=>v!=="").join(" · "):"—"),escapeHTML(r.source),escapeHTML(r.version),(r.plot?'<button data-predict="'+r.id+'">预测</button> ':'<a target="_blank" rel="noopener" href="/desk/labels/'+r.id+'/mask">查看掩膜</a> ')+'<button data-label="'+r.id+'">删除样本</button>'])):"暂无标注样本";
  $("label-list").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
+  if(b.dataset.predict){
+   const row=rows.find(r=>r.id===+b.dataset.predict);
+   const result=await native("enqueue",{kind:row.kind,args:[row.id]});
+   b.textContent="已提交 S"+result.id;b.disabled=true;return;
+  }
   if(confirm("删除样本和参考标签，保留原始影像？")){await api("/desk/labels/"+b.dataset.label,"","DELETE");await labels()}
  }));
 }
-$("kind").onchange=()=>{$("second").hidden=$("kind").value!=="变化监测"};
+$("kind").onchange=()=>{
+ const farm=$("kind").value.startsWith("作物"),mask=$("label-form").elements.mask;
+ $("second").hidden=$("kind").value!=="变化监测";
+ $("first").hidden=mask.hidden=mask.disabled=farm;
+ $("farmLabel").hidden=$("farmLabel").disabled=!farm;
+ $("yieldFields").hidden=$("kind").value!=="作物估产";
+};
+$("kind").onchange();
 $("label-form").onsubmit=handle(async()=>{
- const data=new FormData($("label-form")),ids=[+$("first").value];
- if($("kind").value==="变化监测")ids.push(+$("second").value);
- if(ids.includes(0))throw Error("请先在影像解译中导入影像");
- data.set("meta",JSON.stringify({ids,source:$("origin").value,version:$("revision").value}));
+ const data=new FormData($("label-form")),kind=$("kind").value;
+ const meta={ids:[+$("first").value],source:$("origin").value,version:$("revision").value};
+ if(kind==="变化监测")meta.ids.push(+$("second").value);
+ if(kind.startsWith("作物")){
+  Object.assign(meta,{ids:[...$("seasonImages").selectedOptions].map(o=>+o.value),plot:+$("fieldId").value,useLibrary:true,
+   bands:[+$("sampleRed").value,+$("sampleNir").value],year:+$("surveyYear").value,season:$("seasonName").value.trim(),
+   crop:$("surveyCrop").value.trim(),raw:$("surveyYield").value===""?null:+$("surveyYield").value,unit:$("yieldUnit").value});
+  if(!meta.plot||meta.ids.length<3)throw Error("请登记地块并选择至少三个日期的影像");
+ }
+ if(meta.ids.includes(0))throw Error("请先在影像解译中导入影像");
+ data.set("meta",JSON.stringify(meta));
  await api("/desk/labels",data);await labels();
 });
 async function inventory(){
  const box=$("bbox").value.trim(),rows=await desk("search",box?{bbox:box.split(/[,， ]+/).map(Number)}:{});
  $("first").innerHTML=$("second").innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+' '+escapeHTML(r.name)+'</option>').join("");
+ $("seasonImages").innerHTML=optionsFor(rows.map(r=>[r.id,r.date+" · "+r.name]));
+ $("fieldId").innerHTML=optionsFor((await toolsApi("materials")).filter(r=>r[2]==="地块"));
  await labels();
  const c=await desk("check");
  $("health").textContent="共 "+c.images+" 幅影像，已建立空间索引 "+c.indexed+" 幅。本次匹配 "+rows.length+" 幅。数据库检查 "+c.check+"，外键异常 "+c.foreign+" 条。";
@@ -221,12 +242,20 @@ async function inventory(){
 $("backup").onclick=handle(async()=>{$("saved").textContent="已备份至 "+(await desk("backup")).file});
 $("find").onsubmit=handle(inventory);$("reset").onclick=handle(()=>{$("bbox").value="";return inventory()});
 async function jobs(){
+ $("jobDetail").replaceChildren();
+ $("archiveRows").innerHTML=(await toolsApi("archives")).map(([date,id,title,body])=>'<details><summary>'+escapeHTML(date+" · #"+id+" · "+title)+'</summary><pre style="white-space:pre-wrap">'+escapeHTML(body)+'</pre></details>').join("")||"暂无归档";
  const rows=await desk("history");
- $("records").innerHTML=table(["编号","类型","影像编号","状态","操作"],rows.map(r=>{
+ $("records").innerHTML=table(["编号","类型","输入编号","状态","操作"],rows.map(r=>{
  const s=status[r.status]||r.status;
- return [escapeHTML(r.code||r.key),escapeHTML(r.type),escapeHTML(r.ids.join(" → ")),escapeHTML(s), (s==="完成"?'<button data-show="'+r.key+'">查看</button>':"")+(["完成","失败"].includes(s)?'<button data-drop="'+r.key+'">删除</button>':"")]}));
+ return [escapeHTML(r.code||r.key),escapeHTML(r.type),escapeHTML((r.type.startsWith("作物")?"样本 ":"")+r.ids.join(" → ")),escapeHTML(s), (["完成","失败"].includes(s)?'<button data-show="'+r.key+'">查看</button>':"")+(["完成","失败"].includes(s)?'<button data-drop="'+r.key+'">删除</button>':"")]}));
  $("records").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
-  if(b.dataset.show){page("work");render(rows.filter(r=>r.key===b.dataset.show));$("results").scrollIntoView();return}
+  if(b.dataset.show){
+   const job=rows.find(r=>r.key===b.dataset.show);
+   if(job.type.startsWith("作物")||["失败","failed"].includes(job.status)){
+    $("jobDetail").innerHTML=table(["字段","结果"],Object.entries(job.info||{}).map(([k,v])=>[escapeHTML(k),escapeHTML(typeof v==="object"?JSON.stringify(v):v)]));
+    return;
+   }
+   page("work");render(rows.filter(r=>r.key===b.dataset.show));$("results").scrollIntoView();return}
   const key=b.dataset.drop,id=+key.slice(1);
   if(confirm("只删除任务及其结果，保留影像？")){
    if(key[0]==="B")await api("/api/tasks/"+id,"","DELETE");else await native("delete",{id});
@@ -269,16 +298,125 @@ let geoUrl,geoVersion=0;
 function clearGeo(){
  ++geoVersion;
  if(geoUrl)URL.revokeObjectURL(geoUrl);
+ if(rawPreview)URL.revokeObjectURL(rawPreview);
  $("geoOutput").replaceChildren();
 }
+let rawPreview;
+$("qualityPanel").onsubmit=handle(async e=>{
+ clearGeo();
+ const seq=geoVersion,data=new FormData(e.target);
+ const r=await fetch("/tools/quality",{method:"POST",body:data});
+ if(!r.ok)throw Error((await r.json()).error);
+ const result=await r.blob();
+ if(seq!==geoVersion)return;
+ geoUrl=URL.createObjectURL(result);
+ rawPreview=URL.createObjectURL(data.get("prediction"));
+ const scores=JSON.parse(r.headers.get("X-Quality"));
+ $("geoOutput").innerHTML='<div class="row"><img width="45%" alt="原始掩膜" src="'+rawPreview+'"><img width="45%" alt="修整结果" src="'+geoUrl+'"></div><p>左侧原始，右侧修整。<a download="clean.png" href="'+geoUrl+'">下载修整结果</a></p>'+
+ (scores?table(["阶段","IoU","F1","Kappa","精确率","召回率","TP","FP","FN","TN"],scores.map((row,i)=>[i?"修整后":"修整前",...row.map((v,j)=>j<5?v?.toFixed(4)??"—":v)])):"提供同尺寸参考掩膜后可比较精度。");
+});
+async function scenePage(image,offset=0){
+ const seq=geoVersion;
+ $("geoOutput").textContent="正在计算 64 × 64 窗口…";
+ const data=await toolsApi("scenes",{image,offset});
+ if(seq!==geoVersion)return;
+ const end=offset+data.rows.length;
+ $("geoOutput").innerHTML='<p>完整窗口 '+(offset+1)+'–'+end+' / '+data.total+'，跳过边缘不足 64 像素的部分。适用于接近 EuroSAT 的 8 位 RGB 影像。</p>'+
+ table(["起始列","起始行","预测类别","模型概率"],data.rows.map(([x,y,k,p])=>[x,y,escapeHTML(k),p==null?"—":(100*p).toFixed(1)+"%"]))+
+ (offset?'<button data-offset="'+(offset-16)+'">上一页</button>':"")+(end<data.total?'<button data-offset="'+end+'">下一页</button>':"");
+ $("geoOutput").querySelectorAll("button").forEach(b=>b.onclick=handle(()=>scenePage(image,+b.dataset.offset)));
+}
+let network,originPoint,targetPoint,blocks=[];
+function showPoints(){
+ $("points").textContent="起点 "+(originPoint||"自动")+" · 终点 "+(targetPoint||"自动")+" · 阻断 "+(blocks.join(" / ")||"无");
+}
+function resetNetwork(){
+ network=null;originPoint=targetPoint=null;blocks=[];showPoints();
+}
+$("resetRoad").onclick=()=>{resetNetwork();clearGeo()};
+$("undoBlock").onclick=()=>{blocks.pop();showPoints()};
+$("roadSource").onchange=()=>{resetNetwork();clearGeo()};
+function pixel(e){
+ const img=e.target,r=img.getBoundingClientRect();
+ return [Math.floor((e.clientX-r.left)*img.naturalWidth/r.width),Math.floor((e.clientY-r.top)*img.naturalHeight/r.height)];
+}
+async function runRoad(image,seq){
+ const button=$("geoForm").querySelector('button[type=submit]');
+ button.disabled=true;
+ try{
+  if(!network){
+   const r=await fetch("/tools/roads",{method:"POST",body:JSON.stringify({image,material:+$("roadSource").value})});
+   if(!r.ok)throw Error((await r.json()).error);
+   const mask=await r.blob();
+   if(seq!==geoVersion)return;
+   network=mask;
+  }
+  const params=new URLSearchParams({color:1,radius:$("radius").value,blocks:blocks.flat().join(" ")});
+  if(originPoint&&targetPoint)for(const [k,v] of Object.entries({sx:originPoint[0],sy:originPoint[1],ex:targetPoint[0],ey:targetPoint[1]}))params.set(k,v);
+  const r=await fetch("/api/lab/road?"+params,{method:"POST",body:network});
+  if(!r.ok)throw Error(await r.text());
+  const [parts,total,largest,start,end,base,cost,a,d]=r.headers.get("X-Network").split(",").map(Number);
+  const blob=await r.blob();
+  if(seq!==geoVersion)return;
+  geoUrl=URL.createObjectURL(blob);
+  const dist=v=>v<0?"不可达":v.toFixed(2);
+  $("geoOutput").innerHTML='<p>绿色为当前路线，黄色为原路线，红色为阻断区。修改选点后请重新运行。</p><img id="roadView" style="width:min(100%,760px);cursor:crosshair" alt="模拟路网"><p><a download="route.png" href="'+geoUrl+'">下载路径图</a></p>'+
+   table(["连通区","最大分区 / 道路格","原距离","阻断后","绕行增量","A* / Dijkstra 访问格数"],[[parts,largest+" / "+total,dist(base),dist(cost),cost<0?"—":dist(cost-base),a+" / "+d]]);
+  const img=$("roadView");
+  img.onload=()=>{
+   const point=i=>[i%img.naturalWidth,Math.floor(i/img.naturalWidth)];
+   originPoint=point(start);targetPoint=point(end);showPoints();
+  };
+  img.onclick=e=>{
+   const point=pixel(e),pick=$("pickMode").value;
+   if(pick==="start")originPoint=point;
+   else if(pick==="end")targetPoint=point;
+   else if(blocks.length<100)blocks.push(point);
+   showPoints();
+  };
+  img.src=geoUrl;
+ }finally{button.disabled=false}
+}
+function marker(){
+ const img=$("reviewImage");
+ for(const [axis,size,prop] of [["X",img.naturalWidth,"left"],["Y",img.naturalHeight,"top"]]){
+  const field=$("review"+axis);
+  field.max=size-1;
+  $("marker").style[prop]=(100*(+field.value+0.5)/size)+"%";
+ }
+}
+$("reviewImage").onload=marker;
+$("reviewX").oninput=$("reviewY").oninput=marker;
+$("reviewImage").onclick=e=>{[$("reviewX").value,$("reviewY").value]=pixel(e);marker()};
+async function reviews(extra={}){
+ const image=+$("gridImage").value;
+ if(!image)return;
+ const rows=await toolsApi("reviews",{image,...extra});
+ if(image!==+$("gridImage").value||$("operation").value!=="review")return;
+ if(extra.note)$("noteText").value="";
+ $("geoOutput").innerHTML=table(["编号","位置","复核意见","操作"],rows.map(([id,x,y,n])=>[id,'<button data-point="'+x+','+y+'">'+x+', '+y+'</button>',escapeHTML(n),'<button data-remove="'+id+'">删除</button>']));
+ $("geoOutput").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
+  if(b.dataset.point){[$("reviewX").value,$("reviewY").value]=b.dataset.point.split(",");marker()}
+  else if(confirm("删除这条复核意见？"))await reviews({remove:+b.dataset.remove});
+ }));
+}
 async function loadTools(){
+ const review=$("operation").value==="review",roads=$("operation").value==="roads";
+ $("roadInputs").hidden=!roads;$("reviewInputs").hidden=!review;
+ $("geoForm").querySelector("button[type=submit]").textContent=review?"保存意见":roads?"比较路径":"运行分析";
+
  clearGeo();
  const mode=$("operation").value, pairMode=mode==="pair", fence=mode==="fence";
  $("materialsPanel").hidden=mode!=="materials";
  $("downloadsPanel").hidden=mode!=="downloads";
- $("geoForm").hidden=["materials","downloads"].includes(mode);
+ $("qualityPanel").hidden=mode!=="quality";
+ $("geoForm").hidden=["materials","downloads","quality"].includes(mode);
+ if(mode==="quality")return;
  if(mode==="downloads")return loadDownloads();
  if(mode==="materials"){
+  const images=await desk("search",{});
+  $("drawImage").innerHTML=optionsFor(images.map(i=>[i.id,i.name]));
+  $("drawImage").onchange();
   const list=await toolsApi("materials");
   $("materialsList").innerHTML=table(["资料","类型","字节","查看"],list.map(([id,name,kind,size])=>
    ['<a download="'+escapeHTML(name)+'" href="/tools/material/'+id+'">'+escapeHTML(name)+'</a>',escapeHTML(kind),size,
@@ -287,28 +425,38 @@ async function loadTools(){
  }
  $("secondImage").hidden=!pairMode;
  $("spectralFields").hidden=mode!=="ecology";
- $("boundsLabel").hidden=$("archiveLabel").hidden=pairMode;
+ $("boundsLabel").hidden=$("archiveLabel").hidden=pairMode||roads||review||mode==="scenes";
  $("buildingLabel").hidden=!fence;
  const images=await desk("search",{}),grid=$("gridImage"),old=grid.value;
  grid.innerHTML=optionsFor(images.map(i=>[i.id,i.name+" · "+i.date+" · "+i.bands+" 波段"]));
  if(images.some(i=>String(i.id)===old))grid.value=old;
  const history=fence?await desk("history"):[];
+ if(roads)$("roadSource").innerHTML=optionsFor([[0,"模型提取"],...(await toolsApi("materials")).filter(r=>r[2]==="道路")]);
  grid.onchange=()=>{
+  clearGeo();resetNetwork();
+  if(review&&grid.value){
+   $("reviewImage").src="/api/catalog/"+grid.value+"/preview";
+   $("reviewX").value=$("reviewY").value=0;$("noteText").value="";
+   reviews().catch(error);
+  }
   $("otherImage").innerHTML=optionsFor(images.filter(i=>i.id!==+grid.value).map(i=>[i.id,i.name+" · "+i.date]));
   $("buildingJob").innerHTML=optionsFor(history.filter(r=>r.image===+grid.value&&r.key.startsWith("B")&&r.status==="completed").map(r=>[r.key.slice(1),r.key]))||'<option value="">无已完成的建筑任务</option>';
  };
  grid.onchange();
- if(!pairMode){
+ if(!pairMode&&!review&&!roads){
   const rows=(await toolsApi("materials")).filter(r=>r[2]===(fence?"保护区":"地块"));
   $("boundary").innerHTML=optionsFor(fence?rows:[[0,"整幅影像"],...rows]);
  }
 }
 $("operation").onchange=handle(loadTools);
 $("indexName").onchange=()=>{$("breaks").value=$("indexName").selectedIndex?"0,0.25,0.5":"0,25,75"};
-$("geoForm").onchange=clearGeo;
+$("geoForm").onchange=e=>{if(!["roads","review"].includes($("operation").value))clearGeo()};
 $("geoForm").onsubmit=handle(async()=>{
  clearGeo();
+ if($("operation").value==="review")return reviews({note:$("noteText").value.trim(),x:+$("reviewX").value,y:+$("reviewY").value});
  const seq=geoVersion,align=$("operation").value==="pair",image=+$("gridImage").value;
+ if($("operation").value==="scenes")return scenePage(image);
+ if($("operation").value==="roads")return runRoad(image,seq);
  const nums=(id,n)=>{
   const values=$(id).value.trim().split(/[,，\s]+/);
   if(values.length!==n||values.some(x=>!x||!Number.isFinite(+x)))throw Error("请填写 "+n+" 个数字");
@@ -318,7 +466,7 @@ $("geoForm").onsubmit=handle(async()=>{
   material:+$("boundary").value,task:+$("buildingJob").value,archive:$("saveAnalysis").checked};
  if(args.mode==="光谱")Object.assign(args,{index:$("indexName").selectedIndex,bands:nums("channels",4),cuts:nums("breaks",3)});
  if(align&&!args.source)throw Error("请先登记第二期影像");
- const button=$("geoForm").querySelector("button");
+ const button=$("geoForm").querySelector("button[type=submit]");
  button.disabled=true;
  try{
   const r=await fetch(align?"/api/native/pair":"/tools/analyze",{method:"POST",body:JSON.stringify(args)});
@@ -367,11 +515,52 @@ $("downloadList").onclick=handle(async e=>{
 $("validateFarm").onclick=handle(async()=>{
  const data=await toolsApi("validate");
  const rows=[...data.folds,{...data,fold:"汇总"}];
- $("validation").innerHTML=table(["折次","样本","分类准确率","MAE (kg/ha)","RMSE (kg/ha)","R²"],rows.map(r=>
+ $("validation").innerHTML='<img alt="各折单产均方根误差" style="max-width:100%" width="540" src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(data.chart)+'">'+table(["折次","样本","分类准确率","MAE (kg/ha)","RMSE (kg/ha)","R²"],rows.map(r=>
   [r.fold,r.count,(100*r.accuracy).toFixed(1)+"%",...[r.metrics.mae,r.metrics.rmse,r.metrics.r2].map(n=>n?.toFixed(3)??"—")]))+
   table(["实测类别","预测春小麦","预测冬小麦"],Object.entries(data.matrix).map(([k,v])=>[escapeHTML(k),v.春小麦||0,v.冬小麦||0]));
 });
+$("stretch").onchange=()=>{$("displayBands").disabled=$("displayBands").hidden=!$("stretch").checked};
+$("uploadImage").onsubmit=handle(async e=>{
+ const form=e.target,data=new FormData(form),file=data.get("image");
+ if($("stretch").checked&&!/\.tiff?$/i.test(file.name))throw Error("仅 TIFF 支持自选显示波段");
+ data.set("name",file.name);
+ const result=await api("/api/catalog",data);
+ form.querySelector("output").textContent="已登记影像 #"+result.image_id;
+ await inventory();
+});
+let vertices=[];
+function plotVertices(){
+ $("drawOverlay").setAttribute("viewBox","0 0 "+$("drawBase").naturalWidth+" "+$("drawBase").naturalHeight);
+ $("drawOverlay").querySelector("polygon").setAttribute("points",vertices.join(" "));
+ $("drawStatus").textContent="已选 "+vertices.length+" 个顶点";
+}
+$("drawImage").onchange=()=>{
+ vertices=[];plotVertices();
+ if($("drawImage").value)$("drawBase").src="/api/catalog/"+$("drawImage").value+"/preview";
+ else $("drawBase").removeAttribute("src");
+};
+$("drawBase").onclick=e=>{if(vertices.length<128){vertices.push(pixel(e));plotVertices()}};
+$("drawUndo").onclick=()=>{vertices.pop();plotVertices()};
+$("drawSave").onclick=handle(async()=>{
+ const polygon=await toolsApi("boundary",{image:+$("drawImage").value,points:vertices});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(polygon)],{type:"application/geo+json"}));
+ a.download="survey-boundary.geojson";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+});
 const panel=new URLSearchParams(location.search).get("panel");
+if(panel==="import"){
+ document.querySelector("header").hidden=true;
+ page("assets");$("uploadPanel").open=true;
+ [...$("assets").children].forEach(el=>el.hidden=el.id!=="uploadPanel");
+}
+if(panel==="samples"){
+ document.querySelector("header").hidden=true;
+ page("assets");
+ $("label-form").closest("details").open=true;
+ $("uploadPanel").hidden=true;
+ $("label-form").closest("details").parentElement.querySelectorAll(":scope > :not(details)").forEach(n=>n.hidden=true);
+ inventory().catch(error);
+}
 if([...$("operation").options].some(o=>o.value===panel)){
  document.querySelector("header").hidden=true;
  $("operation").parentElement.hidden=true;

@@ -47,7 +47,9 @@ with TemporaryDirectory(dir="build") as tmp:
         if hashlib.md5((Path("build")/name).read_bytes()).hexdigest()!=digest:raise ValueError(name)
         put("build/"+name,"samples/"+name)
     sources=json.loads(Path("model-sources.json").read_text())
-    for name in ["panoptes-buildings-v1.onnx","flair_12cl_resnet34_unet.onnx","deepness-roads.onnx"]:
+    # Locally converted OpenCV-compatible variant of the EuroSAT model.
+    sources["eurosat-resnet50-opencv.onnx"]={"sha256":"eb6924c709d9bc2da611d0706334090f6a0256408a477b4837e15f2b7c79b721"}
+    for name in ["eurosat-resnet50-opencv.onnx","panoptes-buildings-v1.onnx","flair_12cl_resnet34_unet.onnx","deepness-roads.onnx"]:
         if hashlib.sha256((Path("models")/name).read_bytes()).hexdigest()!=sources[name]["sha256"]:raise ValueError(name)
         put("models/"+name,"models/"+name)
     for name in ["LICENSE","ThirdPartyNotices.txt"]:put(packages/"onnxruntime"/name,"licenses/onnxruntime/"+name)
