@@ -65,20 +65,13 @@ def classification(db):
 
 def read_series(files,polygons,labels,red,nir):
     if len(files)<3 or not polygons or not labels or red==nir:raise ValueError("请补全输入，并指定不同的红光和近红外波段")
-    data=pd.read_csv(labels,dtype={"plot":str}).set_index("plot",verify_integrity=True)
-    geo=json.loads(polygons.getvalue())["features"]
-    plots={str(f["properties"]["plot"]):f["geometry"] for f in geo}
-    if len(plots)!=len(geo) or set(plots)!=set(data.index):raise ValueError("地块编号重复或与调查表不一致")
-    series={}
-    for file in sorted(files,key=lambda f:f.name):
-        day=pd.to_datetime(file.name[:10],format="%Y-%m-%d").date()
-        if day in series:raise ValueError("重复观测日期")
-        try:
-            series[day]=batch("indices",file.getvalue(),plots=plots,red=red,nir=nir)
-        except ValueError as exc:
-            raise ValueError(f"{day} {exc}") from exc
-    x=pd.DataFrame(series).loc[data.index]
-    return x,data
+    geo=json.loads(polygons.getvalue())
+    observations=[dict(name=f.name,values=batch("indices",f.getvalue(),geo=geo,red=red,nir=nir)) for f in files]
+    result=native("series",dict(observations=observations,labels=labels.getvalue().decode("utf-8-sig")))
+    rows=result["plots"]
+    ids=[p["id"] for p in rows]
+    return (pd.DataFrame([p["x"] for p in rows],index=ids,columns=pd.to_datetime(result["dates"])),
+            pd.DataFrame([(p["label"] or None,p["yield"]) for p in rows],index=ids,columns=["crop","yield_kg_ha"]))
 
 def own(mode,db):
     is_crop=mode=="crop-type"

@@ -1,7 +1,6 @@
 """Joint classification and yield estimates from one set of plot observations."""
 from pathlib import Path
 import hashlib
-import io
 import json
 import requests
 import numpy as np
@@ -11,7 +10,6 @@ import streamlit as st
 FILES={"Spring":"268d9b633b40e41ac3d1847e14fcd802","Winter":"ea1ccb9fe9042c45e6791520246e04d4"}
 
 def example():
-    rows=[]
     for kind,digest in FILES.items():
         path=Path(__file__).parent/"build"/(kind+"_wheat_data.csv")
         raw=path.read_bytes() if path.exists() else None
@@ -22,34 +20,17 @@ def example():
             if hashlib.md5(raw).hexdigest()!=digest:raise ValueError("试验数据校验失败")
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(raw)
-        d=pd.read_csv(io.BytesIO(raw))
-        d=d[d.vi=="NDVI"].copy()
-        d.date=pd.to_datetime(d.date,format="%m/%d/%y")
-        d=d[d.date.between("2022-06-05","2022-07-30")]
-        d["week"]=(d.date-pd.Timestamp("2022-06-05")).dt.days//7
-        d["crop"]="春小麦" if kind=="Spring" else "冬小麦"
-        d["group"]=kind+d.variety.astype(str)
-        rows.append(d)
-    d=pd.concat(rows)
-    keys=["group","rep_var"]
-    x=d.pivot_table(index=keys,columns="week",values="mean",aggfunc="median")
     from survey_engine import native
-    x=x.reindex(columns=range(8)).dropna(thresh=6)
-    x=pd.DataFrame(native("weekly",json.loads(x.to_json(orient="values",double_precision=15))),index=x.index)
-    x.columns=pd.date_range("2022-06-05",periods=8,freq="7D").strftime("%m-%d")
-    truth=d.groupby(keys).agg(crop=("crop","first"),yield_kg_ha=("yield_kg/ha","median")).loc[x.index]
-    held=[]
-    for _,g in truth.groupby("crop"):
-        held.extend(sorted(g.index.get_level_values(0).unique())[::4])
-    test=truth.index.get_level_values(0).isin(held)
-    x.index=truth.index=[f"田块 {i:02}" for i in range(1,len(x)+1)]
+    rows=native("training",{})
+    ids=[p["id"] for p in rows]
+    x=pd.DataFrame([p["x"] for p in rows],index=ids,columns=pd.date_range("2022-06-05",periods=8,freq="7D").strftime("%m-%d"))
+    truth=pd.DataFrame([(p["label"],p["yield"]) for p in rows],index=ids,columns=["crop","yield_kg_ha"])
     data=truth.copy()
-    data.loc[test,:]=np.nan
+    data.loc[[p["id"] for p in rows if p["test"]],:]=np.nan
     return x,data,truth
 
 def analyze(x,data):
     if not {"crop","yield_kg_ha"}<=set(data.columns):raise ValueError("调查表缺少 crop 或 yield_kg_ha")
-    crop=data.crop.astype("string").str.strip().replace("",pd.NA)
     from survey_engine import fit
     results=fit(x,data,"joint")
     ids=[row["id"] for row in results]

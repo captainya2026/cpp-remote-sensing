@@ -138,12 +138,12 @@ $("run").onclick=handle(async()=>{
  }catch(e){$("progress").textContent="";throw e}
  finally{controls.forEach(c=>c.disabled=false)}
 });
-async function study(text){
+async function study(text,op="farm"){
  $("study").textContent="正在计算…";
  try{
-  const data=await desk("farm",text),m=data.metrics;
+  const data=await desk(op,text),m=data.metrics;
   const number=v=>v==null?"—":v.toFixed(1);
-  $("study").innerHTML='<p>共 '+data.count+' 块地，待测 '+data.rows.length+' 块。'+(m.count?'平均绝对误差 '+number(m.mae)+' kg/ha，均方根误差 '+number(m.rmse)+' kg/ha。':'')+(data.accuracy!=null?'分类准确率 '+(100*data.accuracy).toFixed(1)+'%，仅限本次两类小麦留出集。':'')+'</p>'+table(["地块","八周 NDVI","最近质心","KNN","决策树","调查类别","估算单产","实测单产"],data.rows.map(r=>[escapeHTML(r.id),r.chart,...[r.label,r.knn,r.tree,r.actual].map(escapeHTML),number(r.yield),number(r.observed)]));
+  $("study").innerHTML=(data.dates?"<p>观测日期　"+data.dates.map(escapeHTML).join(" → ")+"</p>":"")+'<p>共 '+data.count+' 块地，待测 '+data.rows.length+' 块。'+(m.count?'平均绝对误差 '+number(m.mae)+' kg/ha，均方根误差 '+number(m.rmse)+' kg/ha。':'')+(data.accuracy!=null?'分类准确率 '+(100*data.accuracy).toFixed(1)+'%，仅限本次两类小麦留出集。':'')+'</p>'+table(["地块",data.dates?data.dates.length+" 期 NDVI":"八周 NDVI","最近质心","KNN","决策树","调查类别","估算单产","实测单产"],data.rows.map(r=>[escapeHTML(r.id),r.chart,...[r.label,r.knn,r.tree,r.actual].map(escapeHTML),number(r.yield),number(r.observed)]));
  }catch(e){$("study").textContent="";throw e}
 }
 $("example").onclick=handle(()=>study(""));
@@ -196,3 +196,22 @@ async function jobs(){
 }
 $("refresh").onclick=handle(jobs);page("work");inputs().catch(error);
 fetch("/api/health").then(r=>$("service").textContent=r.ok?"本机服务在线":"连接异常").catch(error);
+
+$("season").onsubmit=handle(async event=>{
+ const files=Array.from($("series").files);
+ if(files.length<3||files.length>512||files.some(f=>f.size>10485760))throw Error("需要 3 到 512 幅影像，每幅不超过 10 MiB");
+ const geo=await $("geo").files[0].text(),labels=await $("survey").files[0].text();
+ const observations=[],button=event.target.querySelector("button");
+ button.disabled=true;
+ try{
+  for(const f of files){
+   $("study").textContent="正在处理 "+f.name;
+   const form=new FormData();
+   form.append("image",f);form.append("geo",geo);
+   form.append("red",$("red").value);form.append("nir",$("nir").value);
+   observations.push({name:f.name,values:await desk("observe",form)});
+  }
+  await study({observations,labels},"season");
+ }catch(e){$("study").textContent="";throw e}
+ finally{button.disabled=false}
+});

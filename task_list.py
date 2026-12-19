@@ -4,23 +4,7 @@ import streamlit as st
 import survey_engine as engine
 
 def jobs(db,items,types):
-    aliases={"公开分类实验":"作物分类","自有影像分类":"作物分类","自有影像估产":"作物估产",
-             "大麦跨年估产":"作物估产","小麦估产验证":"作物估产"}
-    rows=[]
-    for r in db.execute("SELECT id,kind,params,status,code FROM runs ORDER BY id DESC"):
-        kind=aliases.get(r["kind"],r["kind"])
-        if kind not in types:continue
-        try:args=json.loads(r["params"])
-        except ValueError:args=r["params"]
-        if isinstance(args,list):
-            args=" → ".join(items.get(i,{}).get("name",str(i)) if isinstance(i,int) and kind in types[:4] else str(i) for i in args)
-        if kind in types[4:] and r["kind"]==kind and str(args).isdigit():args="样本 "+str(args)
-        rows.append(("S",r["id"],r["code"] or "S"+str(r["id"]),kind,str(args),r["status"]))
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='building_cases'").fetchone():
-        names={"queued":"排队","running":"运行中","completed":"完成","failed":"失败"}
-        for t in db.execute("""SELECT t.id,t.code,i.name,t.state FROM tasks t JOIN building_cases b ON b.task=t.id
-                            JOIN images i ON i.id=t.image_id WHERE t.requested_threshold='buildings' ORDER BY t.id DESC"""):
-            rows.append(("B",t[0],t[1] or str(t[0]),types[0],t[2],names.get(t[3],t[3])))
+    rows=engine.native("jobs",{})
     a,b,c,d=st.columns([3,2,2,1],vertical_alignment="bottom")
     q=a.text_input("查找记录",placeholder="编号、影像名或地块").strip().casefold()
     kind=b.selectbox("任务类别",["全部案例"]+types)

@@ -16,7 +16,7 @@ CMake 首次配置会校验并缓存 nlohmann/json 3.11.3 和 ONNX Runtime 1.19.
 
 开发版从 /studio.html 的“打开 C++ 本地工作台”进入 /native.html。离线包解压后双击 RemoteLab.exe，浏览器打开 http://127.0.0.1:18088/native.html。目标为 Windows x64，建议 Windows 11。不要在压缩文件中运行。交付只需 ZIP，保留 portable.ini。详细操作见 DEMO.txt。
 
-- C++ 的 FarmStudy 读取 AGIcam 原始 CSV、按周取中位数、补缺测、按品种留出，并输出曲线 SVG。浏览器用本地 HTML、CSS、JavaScript 处理表单与交互。自有农业 CSV 仅支持模板格式，包含八周 NDVI，无需 Python。完整的多期 GeoTIFF 和调查表联合上传、在线下载、标注与扩展实验仍保留在开发版。
+- C++ 的 FarmStudy 读取 AGIcam 原始 CSV、按周取中位数、补缺测、按品种留出，并输出曲线 SVG。浏览器用本地 HTML、CSS、JavaScript 处理表单与交互。可上传八周 NDVI 表，或选择 3 至 512 期 GeoTIFF（每幅最多 10 MiB）、WGS84 地块 GeoJSON 及调查 CSV。文件名以 YYYY-MM-DD 开头，地块属性 plot 对应表头 plot,crop,yield_kg_ha，待测行留空后两列。原生版按时间排序并逐期提取 NDVI。较大文件仍可用开发版批处理。
 - InferenceSession 抽象推理接口由 OpenCvSession 和 RoadSession 实现。JobSource 抽象持久化队列，Catalog 与 Scheduler 分别实现 processOne。任务提交后唤醒队列，同一队列顺序执行，两个队列可并发。光谱并行实验与 ExG 复用相同线程池，HTTP 和模型库的内部线程由各自库管理。
 - SpatialCatalog 使用独立 app_migrations 记录升级，保留旧目录的 user_version。首次检索时以 GDAL 将影像边界加密采样并转换为 WGS84，缓存空间范围并维护 R*Tree。检索是外包矩形相交，非精确多边形相交，不支持跨日期变更线的查询。缺少地理坐标时仅参与普通检索。
 - job_events 记录升级后任务状态的变化。run_inputs 关联专题任务及其输入影像，保留历史编号。检查使用 quick_check 和 foreign_key_check。备份通过 VACUUM INTO 写入 data/backups。恢复时应先退出所有服务，在保留原库副本后用验证过的快照恢复 catalog.sqlite3。

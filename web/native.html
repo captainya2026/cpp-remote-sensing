@@ -22,6 +22,13 @@
 <p>AGIcam 2022 春小麦与冬小麦试验。按品种留出测试地块，用 8 周 NDVI 曲线判断类别，再按预测类别拟合均值、峰值与单产的关系。单位为 kg/ha。</p>
 <div class="row"><button class="go" id="example">运行小麦样例</button><label class="file">或上传自己的地块表 <input type="file" id="csv" accept=".csv"></label></div>
 <details><summary>调查表填写方法</summary><p>使用 UTF-8 逗号分隔，字段中不含逗号。每行一个地块，填写编号、作物、实测单产及八周 NDVI。至少两类作物，每类建议四个以上具有不同曲线和实测单产的地块。待测行留空作物和单产。模板中的数字仅用于说明格式。</p></details></div>
+<details class="panel"><summary>使用自己的多期 GeoTIFF 分析地块</summary>
+<p>选择同一季的 3 期以上影像，每幅最多 10 MiB，文件名以 YYYY-MM-DD 开头。地块边界用 WGS84 GeoJSON FeatureCollection，属性 plot 对应调查表编号。红光和近红外波段从 1 开始。</p>
+<form id="season"><div class="row"><label>多期影像 <input type="file" id="series" accept=".tif,.tiff" multiple required></label>
+<label>地块 <input type="file" id="geo" accept=".geojson,.json" required></label>
+<label>调查表 <input type="file" id="survey" accept=".csv" required></label></div>
+<p>CSV 表头为 plot,crop,yield_kg_ha。每类至少准备 4 块有实测单产的训练地块，待测地块的作物和单产留空。</p>
+<div class="row"><label>红光 <input id="red" type="number" min="1" value="3" required></label><label>近红外 <input id="nir" type="number" min="1" value="4" required></label><button class="go">分类并估产</button></div></form></details>
 <div id="study" aria-live="polite"></div></section>
 <section id="assets" hidden>
 <div class="heading"><h1>影像库</h1><button id="backup">备份数据库</button></div>

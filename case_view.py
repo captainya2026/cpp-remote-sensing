@@ -39,12 +39,10 @@ def read(db,kind,i):
     return db.execute("SELECT * FROM runs WHERE id=? AND kind=?",(i,kind)).fetchone()
 
 def layers(db,items):
-    options=[]
-    for kind in KINDS.values():
-        sql=BUILD.replace("result,error","NULL,error")+" AND state='completed' AND result IS NOT NULL ORDER BY id DESC" if kind=="建筑物提取" else "SELECT id,params FROM runs WHERE kind=? AND status='完成' AND result IS NOT NULL ORDER BY id DESC"
-        for r in db.execute(sql,() if kind=="建筑物提取" else (kind,)):
-            names=" → ".join(items.get(i,{}).get("name","原图已移除") for i in json.loads(r["params"]))
-            options.append((kind,r["id"],names))
+    result=e.requests.post(e.API.removesuffix("/api")+"/desk/history",timeout=20)
+    result.raise_for_status()
+    options=[(r["type"],int(r["key"][1:])," → ".join(items.get(i,{}).get("name","原图已移除") for i in r["ids"]))
+             for r in result.json() if r["status"] in ("completed","完成")]
     if not options:
         st.info("尚无可展示的提取或变化图层")
         return
@@ -53,14 +51,9 @@ def layers(db,items):
     if row:render(db,kind,row)
 
 def latest(db,kind):
-    building=kind=="建筑物提取"
-    sql=BUILD.replace("result,error","NULL,error") if building else "SELECT id,status FROM runs WHERE kind=?"
-    if building:
-        db.execute("CREATE TABLE IF NOT EXISTS building_cases(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE)")
-        if db.execute("SELECT 1 FROM building_cases LIMIT 1").fetchone():
-            sql+=" AND id IN (SELECT task FROM building_cases)"
-    args=() if building else (kind,)
-    head=db.execute(sql+" ORDER BY id DESC LIMIT 1",args).fetchone()
+    head=next((dict(id=r[1],status=r[5]) for r in e.native("jobs",{}) if r[3]==kind),None)
+    if not head and kind=="建筑物提取":
+        head=db.execute(BUILD+" ORDER BY id DESC LIMIT 1").fetchone()
     if not head:return
     st.subheader("最近一次分析")
     if head["status"] in ("running","queued","排队","运行中"):
