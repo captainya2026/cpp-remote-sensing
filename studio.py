@@ -96,9 +96,7 @@ def desk(db,items,describe):
         from joint_farm import joint
         return joint(db)
     kinds=list(COLORS)
-    st.caption("一幅影像一次提交，同时提取建筑物、耕地和道路。双期变化监测保留在案例实践。")
     allp=projects(db)
-    st.caption("展开新建联合分析，可上传影像或从影像库选图。")
     with st.expander("新建联合分析",expanded=not allp):
         source=st.radio("影像来源",["模板案例","影像库","上传自己的影像"],horizontal=True)
         i=None
@@ -125,7 +123,6 @@ def desk(db,items,describe):
     if not allp:return
     table={p["id"]:p for p in allp}
     pid=st.selectbox("项目档案",list(table),format_func=lambda k:f"P{k} · {table[k]['name']}",key="project")
-    st.caption("下方为所选项目已生成的成果。")
     display(db,table[pid])
     with st.expander("项目管理"):
         if st.button("移除项目分组，保留影像与任务"):

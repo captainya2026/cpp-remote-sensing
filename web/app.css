@@ -201,3 +201,8 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 .scope ~ .module-frame {height:calc(100dvh - 10rem);}
 .sources + .module-frame {height:calc(100dvh - 13rem);}
 @media(max-width:48rem){.rail nav > details > summary small,.rail nav > a.primary-page small{display:none}.sources{gap:.75rem}}
+
+/* Keep the original navigation, controls and linked actions. */
+.rail nav small, .rail + main .scope:not(:has(a)) {display:none !important;}
+.rail + main .scope:has(a) {font-size:0;}
+.rail + main .scope a {font-size:.92rem;}

@@ -11,7 +11,6 @@ def store(db,title,source,body):
 
 def barley(db):
     st.subheader("明尼苏达大麦 · 跨年估产")
-    st.caption("Vega barley 田间试验，单位为蒲式耳/英亩。用 1931 年同地点同品种单产预测 1932 年，作为历史基线。")
     path=Path(__file__).parent/"build/barley.json"
     if not path.exists():
         if not st.button("下载公开大麦试验数据"):return
@@ -41,7 +40,6 @@ def barley(db):
 
 def classification(db):
     st.subheader("Winnipeg · 七类作物辨识")
-    st.caption("UCI 525 的两期光学特征。按类别随机留出 20%，无法识别同一地块内的相关样本。")
     row=db.execute("SELECT detail FROM runs WHERE kind=? ORDER BY id DESC LIMIT 1",("公开分类实验",)).fetchone()
     result=json.loads(row[0]) if row else {}
     if st.button("重新计算公开样本" if "matrix" in result else "生成分类图表"):
@@ -51,11 +49,9 @@ def classification(db):
     if "matrix" not in result:return
     names=["玉米","豌豆","油菜","大豆","燕麦","小麦","阔叶作物"]
     labels=[names[int(i)-1] for i in result["labels"]]
-    st.caption("UCI 525 · "+ "、".join(labels)+"。第七类 Broadleaf 未细分到具体品种。")
     matrix=pd.DataFrame(result["matrix"],index=labels,columns=labels)
     st.metric("留出样本准确率",f"{result['accuracy']:.2%}")
     st.bar_chart(pd.DataFrame({"各类召回率 (%)":100*np.diag(matrix)/matrix.sum(axis=1)}))
-    st.caption("最近质心分类按两期光学特征与各类中心的距离判别。召回率 = 正确识别数 ÷ 该类调查总数。")
     st.caption("行是调查类别，列是模型预测。对角线表示正确分类。")
     st.dataframe(matrix)
     key=st.selectbox("检查一类作物",labels)

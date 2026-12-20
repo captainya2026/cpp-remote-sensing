@@ -85,7 +85,6 @@ def workspace(mode,db,items,describe):
         area=st.selectbox("NAIP 教学样区",list(e.AREAS),index=0 if mode=="cropland" else 3)
         dates=list(e.PRODUCTS)
         days=[st.selectbox("前期",dates[:-1]),st.selectbox("后期",dates[1:],index=1)] if pair else [st.selectbox("采集日期",dates,index=0 if mode=="cropland" else 2)]
-        st.caption("优先使用已入库的样例，缺失时自动下载。")
     else:
         with st.form("upload"):
             uploads=[]
