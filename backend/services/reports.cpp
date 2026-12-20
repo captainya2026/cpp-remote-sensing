@@ -35,13 +35,13 @@ static string farmReport(Database& db,const string& key){
      <<"<h1>"<<escapeHtml(run.text(0))<<" · "<<key<<"</h1><p>来源或输入 "<<escapeHtml(run.text(1))<<"</p>";
     if(run.text(0)=="公开分类实验"&&data.contains("matrix")){
         auto summary=audit::classification(data.at("matrix"));
-        h<<"<p>测试样本 "<<summary["count"]<<"　准确率 "<<score(summary["accuracy"])
-         <<"　宏平均 F1 "<<score(summary["macroF1"])<<"</p>"
+        h<<"<p>测试样本 "<<summary["count"]<<"　准确率 "<<score(summary.at("accuracy").get<double>())
+         <<"　宏平均 F1 "<<score(summary.at("macroF1").get<double>())<<"</p>"
          <<"<table><tr><th>类别编号<th>实测样本<th>精确率<th>召回率<th>F1";
         size_t i=0;
         for(auto& row:summary["rows"]){
             h<<"<tr><td>"<<text(data.at("labels").at(i++))<<"<td>"<<row["support"];
-            for(auto k:{"precision","recall","f1"})h<<"<td>"<<(row[k].is_null()?"—":score(row[k]));
+            for(auto k:{"precision","recall","f1"})h<<"<td>"<<(row[k].is_null()?"—":score(row.at(k).get<double>()));
         }
         h<<"</table><h2>混淆矩阵</h2><p>行表示实测类别，列表示预测类别。</p><table>";
         for(auto& row:data.at("matrix")){
@@ -50,10 +50,12 @@ static string farmReport(Database& db,const string& key){
         }
     }else{
         h<<"<table><tr><th>地块或指标<th>字段<th>结果";
-        for(auto& [name,value]:data.items()){
+        for(auto entry=data.cbegin();entry!=data.cend();++entry){
+            const auto& name=entry.key();
+            const auto& value=entry.value();
             if(value.is_object()){
-                for(auto& [field,v]:value.items())
-                    h<<"<tr><th>"<<escapeHtml(name)<<"<td>"<<escapeHtml(field)<<"<td>"<<text(v);
+                for(auto field=value.cbegin();field!=value.cend();++field)
+                    h<<"<tr><th>"<<escapeHtml(name)<<"<td>"<<escapeHtml(field.key())<<"<td>"<<text(field.value());
             }else h<<"<tr><th>"<<escapeHtml(name)<<"<td>—<td>"<<text(value);
         }
     }

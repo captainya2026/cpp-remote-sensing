@@ -97,7 +97,6 @@ body:has(.rail) {display:grid;grid-template-columns:15rem minmax(0,1fr);min-heig
 .module-frame {width:100%;height:78vh;min-height:28rem;border:1px solid var(--line);border-radius:.65rem;background:white;} .embedded main {padding:.75rem;} dt {font-weight:650;} dd {margin:0 0 .5rem;}
 
 
-/* Shared cartographic workspace */
 :root {
   --ink:#153545; --muted:#496574; --accent:#006b6b;
   --line:#d7e5eb; --wash:#eff6f9; --tint:#def3f0;
@@ -161,7 +160,6 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 @media(pointer:coarse) {#images button {min-height:2.6rem;}}
 
 
-/* Peer destinations share one leading mark; only groups expand. */
 .rail nav > details { margin:0; }
 .rail nav > .primary-page,
 .rail nav > details > summary {
@@ -202,7 +200,6 @@ body:has(.rail nav a small) { grid-template-columns:16.5rem minmax(0,1fr); }
 .sources + .module-frame {height:calc(100dvh - 13rem);}
 @media(max-width:48rem){.rail nav > details > summary small,.rail nav > a.primary-page small{display:none}.sources{gap:.75rem}}
 
-/* Keep the original navigation, controls and linked actions. */
 .rail nav small, .rail + main .scope:not(:has(a)) {display:none !important;}
 .rail + main .scope:has(a) {font-size:0;}
 .rail + main .scope a {font-size:.92rem;}

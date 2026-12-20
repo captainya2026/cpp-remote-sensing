@@ -6,7 +6,7 @@ class SpectralEngine {
     using Clock=std::chrono::steady_clock;
 public:
     enum Index {ExG,NDVI,NDWI,GNDVI,SAVI};
-    using Pixel=std::array<float,4>; // R G B NIR, scaled to reflectance or relative brightness
+    using Pixel=std::array<float,4>;
     struct Result {
         std::vector<float> values;
         std::array<double,4> ms{};

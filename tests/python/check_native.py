@@ -1,4 +1,3 @@
-"""Run with build/gis-env/Scripts/python.exe tests/python/check_native.py after Release build."""
 import json, os, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 from contextlib import closing
@@ -112,7 +111,6 @@ def check(server,db):
     barley=[dict(site="S",variety="V",year=year,**{"yield":value}) for year,value in [(1932,12),(1931,10)]]
     assert post("barley",barley)==[["S","V",10,12,-2]]
     assert requests.post(client.API+"/native/barley",json=barley[:1],timeout=5).status_code==400
-    # A pre-existing interrupted run must become terminal before a new valid job.
     for _ in range(100):
         if db.execute("SELECT status FROM runs WHERE id=1").fetchone()[0]=="失败":break
         time.sleep(.1)

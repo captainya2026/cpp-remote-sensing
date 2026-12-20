@@ -1,4 +1,3 @@
-"""Fetch project weights and verify them against the tested release."""
 from pathlib import Path
 import hashlib
 import json

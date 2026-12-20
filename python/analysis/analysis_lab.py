@@ -1,4 +1,3 @@
-"""Streamlit controls for the C++ analysis engines."""
 import io
 import numpy as np
 import pandas as pd
@@ -20,7 +19,6 @@ def spectral(pixels,op):
     flat=packed.reshape(-1,4)
     out=np.empty(len(flat),np.float32)
     times=np.zeros(4)
-    # Stay below the server's 10 MiB request limit, including for large GeoTIFFs.
     for first in range(0,len(flat),524288):
         block=slice(first,first+524288)
         response=execute("spectral",flat[block].tobytes(),{"op":NAMES.index(op)})
@@ -30,7 +28,6 @@ def spectral(pixels,op):
     return out.reshape(packed.shape[:2]),times.tolist()
 
 def ndvi(red,nir):
-    # Split large rasters into bounded blocks without changing the pixel grid.
     out=np.empty(red.shape,np.float32)
     step=max(1,2000000//red.shape[1])
     for start in range(0,len(red),step):

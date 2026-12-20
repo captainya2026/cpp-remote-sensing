@@ -85,7 +85,6 @@ public:
         std::map<std::string,double> votes;
         for(int i=0;i<k;++i){
             auto& [d,label]=neighbors[i];
-            // Exact matches take precedence over all nonzero distances.
             if(weighted&&neighbors[0].first==0&&d>0)break;
             votes[label]+=weighted&&d>0?1/std::sqrt(d):1;
         }
@@ -100,7 +99,6 @@ public:
         return value>=0?value:NAN;
     }
 };
-// A bounded CART tree. Each split minimizes weighted Gini impurity.
 class DecisionTree {
     struct Node {
         std::string label;
@@ -192,7 +190,6 @@ public:
     }
 };
 
-// Center features before regularizing so the intercept stays unpenalized.
 class RidgeYield {
     struct Fit {
         cv::Vec2d center{},slope{};

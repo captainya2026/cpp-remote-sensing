@@ -74,7 +74,6 @@ public:
         }
         return network;
     }
-    // Morphological skeleton for display. Search uses the original foreground grid.
     cv::Mat skeleton()const{
         cv::Mat a=grid.clone(),out=cv::Mat::zeros(grid.size(),CV_8U),small,opened;
         auto kernel=cv::getStructuringElement(cv::MORPH_CROSS,{3,3});

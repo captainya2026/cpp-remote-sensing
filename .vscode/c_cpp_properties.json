@@ -3,6 +3,7 @@
     {
       "name": "Windows x64",
       "includePath": [
+        "${workspaceFolder}/backend",
         "${workspaceFolder}/build",
         "${workspaceFolder}/third_party/cpp-httplib",
         "C:/opencv/build/include",
@@ -20,7 +21,8 @@
       "cppStandard": "c++17",
       "intelliSenseMode": "windows-msvc-x64",
       "windowsSdkVersion": "10.0.26100.0",
-      "configurationProvider": "ms-vscode.cmake-tools"
+      "configurationProvider": "ms-vscode.cmake-tools",
+      "compilerPath": "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/cl.exe"
     }
   ],
   "version": 4

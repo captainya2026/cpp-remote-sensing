@@ -18,7 +18,6 @@ def jobs(db,items,types):
                 for row in stats["rows"]],hide_index=True)
             st.caption("累计值自服务启动起计算。P95 取各类型最近 100 次以内的执行耗时，不含排队。")
         else:st.write("服务启动后尚无执行记录。")
-    # 讲解：记录数按当前筛选条件统计，选中一行后可管理编号或删除结果。
     if not matched:
         st.info("没有符合条件的记录。")
         return

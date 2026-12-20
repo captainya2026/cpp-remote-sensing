@@ -83,7 +83,6 @@ public:
 
 inline WorkerPool& pool(){static WorkerPool instance;return instance;}
 
-// One finite drain per source. Submissions while draining set dirty, so no wakeup is lost.
 class JobSource : public std::enable_shared_from_this<JobSource> {
     std::mutex gate;
     bool active=false,dirty=false;

@@ -53,7 +53,6 @@ def classification(db):
     summary=native("classification",result["matrix"])
     st.metric("留出样本准确率",f"{summary['accuracy']:.2%}")
     st.bar_chart(pd.DataFrame({"各类召回率 (%)":[100*r["recall"] if r["recall"] is not None else None for r in summary["rows"]]},index=labels))
-    # 讲解：行是调查类别，列是模型预测。对角线表示正确分类。
     st.dataframe(matrix)
     key=st.selectbox("检查一类作物",labels)
     row=summary["rows"][labels.index(key)]

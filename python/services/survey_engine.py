@@ -1,4 +1,3 @@
-"""Read-only catalog helpers and HTTP client for the native analysis service."""
 import io,json,sqlite3,time,os
 from pathlib import Path
 from contextlib import closing

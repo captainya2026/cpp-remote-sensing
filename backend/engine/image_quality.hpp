@@ -8,8 +8,6 @@
 namespace remote {
 class ImageQuality {
 public:
-    // Brightness statistics use the displayed RGB stretch. Never infer
-    // NoData from black pixels or count padded boundaries as sharp edges.
     static nlohmann::json measure(const cv::Mat& pixels,const cv::Mat& valid={}){
         if(pixels.empty()||pixels.type()!=CV_8UC3||
            (!valid.empty()&&(valid.size()!=pixels.size()||valid.type()!=CV_8UC1)))
@@ -61,7 +59,7 @@ public:
             metadata["bands"]=raster.bands;
             metadata["referenced"]=raster.referenced;
             if(raster.size==pixels.size())valid=raster.valid();
-        }catch(const std::runtime_error&){ /* RGB preview can still be inspected. */ }
+        }catch(const std::runtime_error&){}
         catch(const std::invalid_argument&){}
         auto report=measure(pixels,valid);
         report.update(metadata);

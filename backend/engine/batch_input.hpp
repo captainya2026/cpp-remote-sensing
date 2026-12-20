@@ -8,7 +8,6 @@
 #include <map>
 
 namespace remote {
-// Shared local storage avoids sending a full season of raster data as JSON.
 class BatchInput {
     std::ifstream stream;
     size_t length;
@@ -35,7 +34,6 @@ public:
         return Season::extract(raster,plots,request.at("red"),request.at("nir"));
     }
 
-    // Winnipeg, optical features f99..f174. Positive label for train, negative for holdout.
     Json classify(){
         constexpr int D=76,K=7;
         using Row=std::array<double,D>;

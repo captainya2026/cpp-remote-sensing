@@ -93,7 +93,6 @@
 <div id="materialsPanel"><p>上传 WGS84 经纬度 GeoJSON，或黑白二值 PNG 掩膜。</p>
 <form id="materialForm"><select name="kind" aria-label="资料类别"><option>地块</option><option>保护区</option><option>道路</option><option>参考掩膜</option></select><input type="file" required name="file" aria-label="资料文件" accept=".png,.json,.geojson"><button>登记资料</button></form><details><summary>在有坐标的影像上绘制地块或保护区</summary>
 <label>底图 <select id="drawImage"></select></label>
-<!-- 讲解：至少依次点选三个边界顶点，下载后可在“登记资料”中导入。 -->
 <div style="position:relative;width:min(100%,760px)">
 <img id="drawBase" alt="边界底图" style="display:block;width:100%;cursor:crosshair">
 <svg id="drawOverlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><polygon fill="#46c89866" stroke="#ffcf46" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div>

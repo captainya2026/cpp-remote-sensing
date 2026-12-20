@@ -1,4 +1,3 @@
-"""Reproducible evaluation on the public UCI Winnipeg crop dataset."""
 from pathlib import Path
 from zipfile import ZipFile
 import numpy as np

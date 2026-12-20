@@ -14,7 +14,7 @@ void register_experiments(httplib::Server&);
 
 int wmain(int argc,wchar_t** argv) {
     app::initialize(argv[0]);
-    analysis::performance(); // Outlive the worker pool during shutdown.
+    analysis::performance();
     if(app::portable)std::filesystem::current_path(app::root);
     auto web=app::portable?std::string("web"):(app::root/"web").u8string();
     constexpr char host[] = "127.0.0.1";
@@ -28,7 +28,6 @@ int wmain(int argc,wchar_t** argv) {
         return 1;
     }
 
-    // Keep version A URLs stable after grouping static files by purpose.
     if (!app::portable) {
         for (const auto* folder : {"pages/data", "pages/studio", "pages/cases", "pages/results", "css", "js", "templates"}) {
             if (!server.set_mount_point("/", web + "/" + folder)) {

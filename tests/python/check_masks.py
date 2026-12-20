@@ -1,4 +1,3 @@
-"""Integration checks against a running local backend. No catalog writes."""
 import io
 import requests
 from PIL import Image

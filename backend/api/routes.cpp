@@ -42,7 +42,6 @@ std::string scenePrediction(const cv::Mat& image){
     if (output.total() != 10 || output.type() != CV_32F || !cv::checkRange(output)) {
         throw std::runtime_error("Unexpected EuroSAT model output.");
     }
-    // Order comes from the source model config and labeled dataset features.
     const std::array<const char*, 10> labels = {
         "Forest", "River", "Highway", "AnnualCrop", "SeaLake",
         "HerbaceousVegetation", "Industrial", "Residential", "PermanentCrop", "Pasture"
@@ -128,7 +127,6 @@ void register_routes(httplib::Server& server) {
             const std::vector<unsigned char> bytes(file.content.begin(), file.content.end());
             image = cv::imdecode(bytes, mode | cv::IMREAD_IGNORE_ORIENTATION);
         } catch (const cv::Exception&) {
-            // Oversized or malformed images can make the decoder throw.
         }
 
         if (image.empty()) {
@@ -243,7 +241,6 @@ void register_routes(httplib::Server& server) {
                     return;
                 }
             } catch (const cv::Exception&) {
-                // Return an HTTP error if the PNG encoder rejects this image.
             }
             response.status = 500;
             if (buildings) {

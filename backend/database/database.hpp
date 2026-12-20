@@ -32,7 +32,6 @@ public:
     sqlite3* db = nullptr;
 };
 
-// A failed commit leaves the guard armed so unwinding also rolls back.
 class Transaction {
     Database& owner;
     bool active=true;

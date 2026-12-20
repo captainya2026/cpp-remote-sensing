@@ -18,7 +18,6 @@ struct Regions {
     double perimeter=0;
 };
 
-// Eight-connected regions; exposed pixel edges give raster perimeter.
 inline Regions regions(cv::Mat& mask,int minimum) {
     cv::Mat seen=cv::Mat::zeros(mask.size(),CV_8U);
     Regions stats;

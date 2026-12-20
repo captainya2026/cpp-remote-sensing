@@ -8,7 +8,6 @@ namespace remote {
 using Json=nlohmann::json;
 class MathematicalAnalysis {
 public:
-    // Equally spaced weekly samples. Extend endpoints, interpolate internal gaps.
     static Json weekly(const Json& rows){
         Json output=Json::array();
         for(auto& row:rows){

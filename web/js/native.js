@@ -247,7 +247,6 @@ async function inventory(){
  $("fieldId").innerHTML=optionsFor((await toolsApi("materials")).filter(r=>r[2]==="地块"));
  await labels();
  }
- // 讲解：影像总数、空间索引数和本次匹配数含义不同，数据库完整性与外键异常可通过 /desk/check 核对。
  $("inventory").innerHTML=table(["预览","名称","采集日期","尺寸","波段","空间范围","操作"],rows.map(r=>['<img alt="影像" src="/api/catalog/'+r.id+'/preview">',escapeHTML(r.name),escapeHTML(r.date),r.width+" × "+r.height,r.bands,escapeHTML(r.extent?JSON.parse(r.extent).map(x=>x.toFixed(4)).join(", "):r.note),'<button data-remove="'+r.id+'">删除</button>']));
  if(panel==="spatial"){
   $("inventory").querySelectorAll("tr").forEach(tr=>tr.lastElementChild.remove());
@@ -307,7 +306,6 @@ $("season").onsubmit=handle(async event=>{
  finally{button.disabled=false}
 });
 
-// GIS panels share the same C++ endpoints in the desktop and embedded views.
 const toolsApi=(op,data)=>api("/tools/"+op,data);
 const optionsFor=rows=>rows.map(([id,name])=>'<option value="'+escapeHTML(id)+'">'+escapeHTML(name)+'</option>').join("");
 let geoUrl,geoVersion=0;

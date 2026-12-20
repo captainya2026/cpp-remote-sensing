@@ -25,7 +25,6 @@ if(WIN32)
     target_link_libraries(remote_backend PRIVATE ws2_32 winsqlite3)
 endif()
 
-# Use the local Windows installation as a hint. Other machines can set OpenCV_DIR.
 if(WIN32)
     find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc dnn HINTS "C:/opencv/build")
 else()
@@ -58,7 +57,6 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME survey_algorithms COMMAND survey_test)
 endif()
-# Pinned header-only dependencies; the matching native runtimes come from the GIS environment.
 function(verified_header name url sha)
     set(dst "${CMAKE_BINARY_DIR}/${name}")
     if(NOT EXISTS "${dst}")

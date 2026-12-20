@@ -6,7 +6,6 @@ inline cv::Mat zone(cv::Size size,const std::vector<cv::Point>& points){
     if(points.empty())return mask;
     if(points.size()<3||points.size()>128)throw std::invalid_argument("范围需要 3 至 128 个顶点");
     for(auto p:points)if(!cv::Rect({},size).contains(p))throw std::invalid_argument("顶点超出影像范围");
-    // Simple concave polygons are valid. Adjacent edges may share one endpoint.
     auto cross=[](cv::Point a,cv::Point b,cv::Point c){
         return (b-a).cross(c-a);
     };
@@ -34,7 +33,6 @@ struct Cell {
     int valid=0,foreground=0;
     double coverage()const{return survey::ratio(foreground,valid);}
 };
-// Partition by integer endpoints to include every pixel exactly once.
 inline std::array<Cell,9> grid(const cv::Mat& mask,const cv::Mat& valid){
     if(mask.empty()||mask.size()!=valid.size()||mask.type()!=CV_8U||valid.type()!=CV_8U)
         throw std::invalid_argument("空间网格不匹配");

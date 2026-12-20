@@ -1,5 +1,8 @@
 {
   "cmake.configureOnOpen": true,
   "cmake.buildDirectory": "${workspaceFolder}/build",
-  "python.defaultInterpreterPath": "${workspaceFolder}/build/gis-env/Scripts/python.exe"
+  "python.defaultInterpreterPath": "${workspaceFolder}/build/gis-env/Scripts/python.exe",
+  "python.analysis.extraPaths": [
+    "./python"
+  ]
 }

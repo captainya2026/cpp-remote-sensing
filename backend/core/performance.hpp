@@ -7,7 +7,6 @@
 #include <vector>
 #include <json.hpp>
 namespace analysis {
-// Bounded rolling latency sample; cumulative counts last until restart.
 class Performance {
     struct Stat {
         unsigned long long count=0,failed=0;

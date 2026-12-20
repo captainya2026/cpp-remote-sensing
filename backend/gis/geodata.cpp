@@ -10,7 +10,6 @@
 #include <memory>
 namespace remote {
 namespace {
-// Windows x64 GDAL stable C ABI. Resolve the installed Rasterio runtime by path.
 using H=void*;
 using S=const char*;
 struct Gdal {

@@ -1,4 +1,3 @@
-"""Joint classification and yield estimates from one set of plot observations."""
 from pathlib import Path
 import hashlib
 import json

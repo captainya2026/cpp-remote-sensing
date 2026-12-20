@@ -132,7 +132,6 @@ public:
             return;
         }
 
-        // Normalize orientation so the browser preview and the analysis mask share a pixel grid.
         std::vector<unsigned char> png;
         try {
             cv::Mat image;
@@ -215,7 +214,6 @@ public:
         Statement sql(storage.db,
             "SELECT id,name,area,captured,code FROM images WHERE instr(name,?)>0 OR ?='' "
             "ORDER BY id DESC");
-        // Empty filters are optional; area and date are combined with the name filter below.
         const auto name = request.get_param_value("name");
         const auto area = request.get_param_value("area");
         const auto date = request.get_param_value("date");
@@ -436,7 +434,7 @@ Id request_id(const Request& request) {
     const auto result = std::from_chars(value.data(), value.data() + value.size(), id);
     return result.ec == std::errc{} ? id : 0;
 }
-}  // namespace
+}
 
 void register_catalog_routes(httplib::Server& server, httplib::Server::Handler analyze_image) {
     const auto catalog = std::make_shared<Catalog>(std::move(analyze_image));
