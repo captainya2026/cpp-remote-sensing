@@ -12,36 +12,54 @@ Windows 单机课程项目。C++17 负责影像目录、持久化任务队列、
 
 CMake 首次配置会校验并缓存 nlohmann/json 3.11.3 和 ONNX Runtime 1.19.2 头文件。Windows x64 服务直接加载 GIS_PACKAGES 下 rasterio.libs 和 onnxruntime/capi 的原生 DLL，无需启动 Python 推理进程。默认路径为 build/gis-env/Lib/site-packages，其他环境通过 -DGIS_PACKAGES=绝对路径 指定。模型与运行库不提交到仓库。
 
-## 助教离线演示
+## 影像、数据库与农业算法
 
-开发版从 /studio.html 的“打开 C++ 本地工作台”进入 /native.html。离线包解压后双击 RemoteLab.exe，浏览器打开 http://127.0.0.1:18088/native.html。目标为 Windows x64，建议 Windows 11。不要在压缩文件中运行。交付只需 ZIP，保留 portable.ini。详细操作见 DEMO.txt。
+- 在影像库点“查看影像”，展开“影像质量检测”。接口 GET /api/catalog/{id}/quality 只读。亮度、对比度、灰度熵、拉普拉斯方差和明暗比例取自 8 位预览，尽可能用原图有效区掩膜排除无效像素。参考系和波段数读取原图。不同分辨率或不同拉伸方式之间不宜直接对比清晰度。
+- backend/engine/remote_image.hpp 按需解码预览、打开 GDAL 栅格。analysis_strategy.cpp 注册六个案例的任务策略。建筑物沿用原任务队列，另五项使用专题队列。临时农业试验直接调用数学库。backend/database/repositories.hpp 管理影像、样本和队列访问，database.hpp 提供异常回滚。
+- backend/algorithms/crop_models.hpp 封装最近质心、KNN、CART、随机森林和单产回归。自有地块及联合分析请求通过 POST /api/native/fit 的 compare=true 开启对照列。分类主结果使用最近质心。加权 KNN 按欧氏距离倒数投票，存在零距离时仅统计完全匹配项。森林使用固定种子 42、15 棵自助抽样树，每个节点随机选取特征数平方根向下取整个候选特征。
+- 估产主结果沿用均值与峰值最小二乘回归。岭回归对照的惩罚系数为 0.01，截距不受惩罚。每类至少需要 4 个有效训练单产。联合估产按预测类别选取回归模型。大麦模板仍采用上年同站同品种作基线，Winnipeg 仍采用原七类验证流程。
+- AGIcam 教学验证使用 50 个地块，按品种划分 35 个训练地块和 15 个留出地块。该次留出集最近质心正确 15 个，随机森林正确 14 个。主模型与岭回归的 MAE 分别为 646.91 和 713.25 kg/ha。样本仅涉及两类小麦，不能据此推断跨地区表现。
+
+## 工程目录
+
+本地样例、模型、数据库和构建目录不随 Git 提交。请保留 build/gis-env 运行环境。build/backups 仅保留代码回滚资料。当前数据库位于 data/。
+
+- backend/ — core, api, database, engine, gis, algorithms, services
+- web/ — index.html, pages/{data,studio,cases,results}, css, js, templates
+- python/ — gis_app.py, views, services, analysis
+- config/ — teaching.json, model-sources.json
+- scripts/ — start-gis.ps1, fetch_models.py
+- tests/ — cpp, python
+- data/ — SQLite, uploads, results, backups
+- datasets/ — public_samples, model_samples, UCI, AGIcam
+- models/ — ONNX
+- build/ — CMake, gis-env, inputs
 
 - C++ 的 FarmStudy 读取 AGIcam 原始 CSV、按周取中位数、补缺测、按品种留出，并输出曲线 SVG。浏览器用本地 HTML、CSS、JavaScript 处理表单与交互。可上传八周 NDVI 表，或选择 3 至 512 期 GeoTIFF（每幅最多 10 MiB）、WGS84 地块 GeoJSON 及调查 CSV。文件名以 YYYY-MM-DD 开头，地块属性 plot 对应表头 plot,crop,yield_kg_ha，待测行留空后两列。原生版按时间排序并逐期提取 NDVI。较大文件仍可用开发版批处理。
 - InferenceSession 抽象推理接口由 OpenCvSession 和 RoadSession 实现。JobSource 抽象持久化队列，Catalog 与 Scheduler 分别实现 processOne。任务提交后唤醒队列，同一队列顺序执行，两个队列可并发。光谱并行实验与 ExG 复用相同线程池，HTTP 和模型库的内部线程由各自库管理。
 - SpatialCatalog 使用独立 app_migrations 记录升级，保留旧目录的 user_version。首次检索时以 GDAL 将影像边界加密采样并转换为 WGS84，缓存空间范围并维护 R*Tree。检索是外包矩形相交，非精确多边形相交，不支持跨日期变更线的查询。缺少地理坐标时仅参与普通检索。
 - job_events 记录升级后任务状态的变化。run_inputs 关联专题任务及其输入影像，保留历史编号。检查使用 quick_check 和 foreign_key_check。备份通过 VACUUM INTO 写入 data/backups。恢复时应先退出所有服务，在保留原库副本后用验证过的快照恢复 catalog.sqlite3。
-- 开发机上运行 build/gis-env/Scripts/python.exe package_demo.py 生成独立 ZIP，参数可指定尚不存在的输出路径。需要 Release 编译产物、Visual Studio x64 CRT、GIS 环境、三个提取模型、build 中两份原始小麦 CSV，以及影像库或 build/public_samples 中对应的四份 NAIP 数据。脚本按哈希白名单提取样例，排除现有数据库、密钥、上传文件及 Python 环境。离线包只保留所需原生库、教学数据和网页，不包含 EuroSAT 或在线 WorldCover 核验。
 
 ## 在新电脑运行
 安装 Visual Studio 2022 或更新版本的 C++ 桌面开发工具及 Windows SDK、CMake、64 位 OpenCV（含 DNN）与 64 位 Python 3.11 或以上版本。在仓库根目录用 PowerShell 执行下列命令。OpenCV 安装位置不同请相应修改。
 
     py -3 -m venv build/gis-env
     .\build\gis-env\Scripts\python -m pip install -r requirements-gis.txt onnx
-    .\build\gis-env\Scripts\python fetch_models.py
+    .\build\gis-env\Scripts\python scripts/fetch_models.py
     cmake -S . -B build -DOpenCV_DIR=C:/opencv/build
     cmake --build build --config Release
     $env:PATH="C:/opencv/build/x64/vc16/bin;$env:PATH"
     .\build\Release\remote_backend.exe
 
-在第二个终端运行 .\start-gis.ps1 。打开 http://127.0.0.1:8080 ，专题服务位于 http://127.0.0.1:8501 。模型源地址及 SHA-256 见 model-sources.json。模型约占 460 MB，下载、转换和校验在本机进行。运行记录保存在 data 目录。
+在第二个终端运行 .\scripts\start-gis.ps1 。打开 http://127.0.0.1:8080 ，专题服务位于 http://127.0.0.1:8501 。模型源地址及 SHA-256 见 model-sources.json。模型约占 460 MB，下载、转换和校验在本机进行。运行记录保存在 data 目录。
 
 ## 验收
 先启动 C++ 后端，然后运行：
 
     ctest --test-dir build -C Release --output-on-failure
-    .\build\gis-env\Scripts\python tests/check_native.py
-    .\build\gis-env\Scripts\python tests/check_experiments.py
-    .\build\gis-env\Scripts\python tests/check_masks.py
+    .\build\gis-env\Scripts\python tests/python/check_native.py
+    .\build\gis-env\Scripts\python tests/python/check_experiments.py
+    .\build\gis-env\Scripts\python tests/python/check_masks.py
 
 check_native.py 使用临时 SQLite 和端口 18080，检查旧表升级、重启恢复、任务删除、GDAL、掩膜和数学分析，不写入正式影像库。
 
@@ -50,7 +68,7 @@ check_native.py 使用临时 SQLite 和端口 18080，检查旧表升级、重�
 可从 [Rasterio 官方样例](https://raw.githubusercontent.com/rasterio/rasterio/main/tests/data/RGB.byte.tif) 下载公开 GeoTIFF，在影像库登记后检查尺寸 791 × 718，再进入专题工作台读取波段和空间参考。建筑提取的领域样例可选用带参考标注的 WHU 512 × 512 航拍图。面积评估应核对分辨率与标注。
 
 ## 成果与复核
-从“任务与调查报告 → 全部任务与调查成果”查看任务、网页调查与 GIS 报告。网页归档以本地后台保存，打开“调查简报与归档”会将当前浏览器旧记录同步到后台。旧网页记录按输入文件名关联，目录中的改名影像可通过“全部影像”查阅。
+从“任务与成果 → 任务管理”查询记录，在“图层展示”查看成果。网页归档以本地后台保存，打开“调查简报与归档”会将当前浏览器旧记录同步到后台。旧网页记录按输入文件名关联，目录中的改名影像可通过“全部影像”查阅。
 
 ## 双案例工作台
 

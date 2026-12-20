@@ -1,6 +1,9 @@
-#include "runtime.hpp"
+#ifdef __INTELLISENSE__
+#pragma hdrstop
+#endif
+#include "core/runtime.hpp"
 #include <cstdlib>
-#include "routes.hpp"
+#include "api/routes.hpp"
 #include <httplib.h>
 #include <iostream>
 
@@ -21,6 +24,16 @@ int wmain(int argc,wchar_t** argv) {
     if (!server.set_mount_point("/", web)) {
         std::cerr << "Could not open web directory: " << web << '\n';
         return 1;
+    }
+
+    // Keep version A URLs stable after grouping static files by purpose.
+    if (!app::portable) {
+        for (const auto* folder : {"pages/data", "pages/studio", "pages/cases", "pages/results", "css", "js", "templates"}) {
+            if (!server.set_mount_point("/", web + "/" + folder)) {
+                std::cerr << "Missing web directory: " << folder << std::endl;
+                return 1;
+            }
+        }
     }
 
     if (!server.bind_to_port(host, port)) {

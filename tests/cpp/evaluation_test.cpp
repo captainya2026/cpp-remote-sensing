@@ -1,0 +1,77 @@
+#include "../../backend/algorithms/validation.hpp"
+#include "../../backend/algorithms/season.hpp"
+#include "../../backend/engine/evaluation.hpp"
+#include <iostream>
+#include "../../backend/engine/image_quality.hpp"
+void check(bool ok){if(!ok)throw std::runtime_error("evaluation mismatch");}
+template<class F>void invalid(F f){
+    try{f();}catch(const std::invalid_argument&){return;}
+    throw std::runtime_error("expected invalid input");
+}
+int main(int, char** argv){
+    app::initialize(argv[0]);
+    cv::Mat preview(4,4,CV_8UC3,cv::Scalar::all(255));
+    preview.rowRange(0,2).setTo(0);
+    cv::Mat valid(4,4,CV_8U,cv::Scalar(255));
+    auto report=remote::ImageQuality::measure(preview,valid);
+    check(report.at("mean")==127.5&&report.at("entropy")==1);
+    valid.rowRange(0,2).setTo(0);
+    report=remote::ImageQuality::measure(preview,valid);
+    check(report.at("bright")==1&&report.at("validFraction")==.5);
+    valid.setTo(0);
+    invalid([&]{remote::ImageQuality::measure(preview,valid);});
+    invalid([&]{survey::distance({1},{1,2});});
+    std::vector<survey::Plot> plots;
+    for(int i=0;i<10;++i){
+        double x=i*.1;
+        plots.push_back({std::to_string(i),i<5?"A":"B",100.+i,false,{x,x+.1}});
+    }
+    plots.push_back({"outside","X",1e8,true,{.1,.2}});
+    survey::CropModel crop(plots);
+    check(crop.classify({.1,.2},9,true)=="A");
+    check(survey::RandomForest(plots).classify({.1,.2})=="A");
+    survey::RidgeYield ridge(plots);
+    check(std::isnan(ridge.predict({.1,.2},"X")));
+    check(std::abs(ridge.predict({.2,.3},"A")-102)<1e-7);
+    invalid([&]{crop.classify({.1,.2},-1);});
+    remote::Json samples=remote::Json::array();
+    for(int i=0;i<3;++i)samples.push_back({{"label","A"},{"group",std::to_string(i)}});
+    invalid([&]{remote::GroupValidation::run(samples);});
+    auto score=remote::GroupValidation::run(remote::FarmStudy::training());
+    check(score.at("folds").size()==4);
+    int total=0;
+    for(auto& fold:score.at("folds")){
+        check(fold.at("count")>0);
+        total+=fold.at("count").get<int>();
+    }
+    check(score.at("count")==total&&score.at("metrics").at("count")==total);
+    cv::Mat a=(cv::Mat_<uchar>(2,2)<<255,0,255,0);
+    cv::Mat b=(cv::Mat_<uchar>(2,2)<<255,255,0,0);
+    auto v=audit::zone(a.size(),{});
+    auto m=audit::evaluate(a,b,v);
+    check(m.tp==1&&m.tn==1&&m.fp==1&&m.fn==1&&m.kappa==0&&m.f1==0.5&&m.iou==1./3);
+    check(audit::evaluate(a,a,v).kappa==1);
+    cv::Mat empty=cv::Mat::zeros(a.size(),CV_8U);
+    check(std::isnan(audit::evaluate(empty,empty,v).iou));
+    invalid([&]{audit::evaluate(a,b,empty);});
+    invalid([&]{audit::evaluate(a,b.row(0),v);});
+    invalid([&]{audit::evaluate(a,b/2,v);});
+    check(cv::countNonZero(audit::zone({6,6},{{1,1},{3,1},{3,3},{1,3}}))==9);
+    invalid([]{audit::zone({5,5},{{0,0},{5,0},{2,2}});});
+    invalid([]{audit::zone({5,5},{{0,0},{3,3},{0,3},{3,0}});});
+    invalid([]{audit::zone({5,5},{{1,1},{2,2}});});
+    using remote::Json;
+    Json data={{"labels","plot,crop,yield_kg_ha\nA,wheat,3000\nB,,\n"}};
+    for(auto day:{"2024-04-01","2024-02-29","2024-03-01"})
+        data["observations"].push_back({{"name",day},{"values",{{"A",0.5},{"B",0.2}}}});
+    auto season=remote::Season::assemble(data);
+    check(season["dates"][0]=="2024-02-29"&&season["plots"][1]["test"]==true);
+    data["observations"][0]["name"]="2023-02-29";
+    invalid([&]{remote::Season::assemble(data);});
+    data["observations"][0]["name"]="2024-02-29";
+    invalid([&]{remote::Season::assemble(data);});
+    data["observations"][0]["name"]="2024-04-01";
+    data["labels"]="plot,crop,yield_kg_ha\nA,wheat,3000\nA,,\n";
+    invalid([&]{remote::Season::assemble(data);});
+    std::cout<<"evaluation OK\n";
+}

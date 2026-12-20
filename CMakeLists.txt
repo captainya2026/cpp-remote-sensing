@@ -2,11 +2,11 @@ cmake_minimum_required(VERSION 3.16)
 project(RemoteSensingPlatform LANGUAGES CXX)
 
 add_executable(remote_backend
-    backend/mask_analysis.cpp
+    backend/engine/mask_analysis.cpp
     backend/main.cpp
-    backend/experiments.cpp
-    backend/routes.cpp
-    backend/catalog.cpp
+    backend/services/experiments.cpp
+    backend/api/routes.cpp
+    backend/database/catalog.cpp
 )
 target_compile_features(remote_backend PRIVATE cxx_std_17)
 target_compile_definitions(remote_backend PRIVATE
@@ -43,8 +43,8 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(survey_test tests/survey_test.cpp)
-    add_executable(experiments_test tests/experiments_test.cpp)
+    add_executable(survey_test tests/cpp/survey_test.cpp)
+    add_executable(experiments_test tests/cpp/experiments_test.cpp)
     target_compile_features(experiments_test PRIVATE cxx_std_17)
     target_link_libraries(experiments_test PRIVATE opencv_core opencv_imgproc)
     if(MSVC)
@@ -75,11 +75,11 @@ target_include_directories(remote_backend SYSTEM PRIVATE "${CMAKE_BINARY_DIR}")
 set(GIS_PACKAGES "${CMAKE_SOURCE_DIR}/build/gis-env/Lib/site-packages" CACHE PATH "Native GIS dependencies")
 target_compile_definitions(remote_backend PRIVATE GIS_PACKAGES="${GIS_PACKAGES}" MODEL_DIR="${CMAKE_SOURCE_DIR}/models")
 target_link_libraries(remote_backend PRIVATE winhttp)
-target_sources(remote_backend PRIVATE backend/image_engine.cpp backend/geodata.cpp backend/analysis_service.cpp backend/desktop.cpp)
+target_sources(remote_backend PRIVATE backend/engine/image_engine.cpp backend/engine/analysis_strategy.cpp backend/gis/geodata.cpp backend/services/analysis_service.cpp backend/api/desktop.cpp)
 
-target_sources(remote_backend PRIVATE backend/reports.cpp backend/tools.cpp)
+target_sources(remote_backend PRIVATE backend/services/reports.cpp backend/services/tools.cpp)
 if(BUILD_TESTING)
-    add_executable(evaluation_test tests/evaluation_test.cpp)
+    add_executable(evaluation_test tests/cpp/evaluation_test.cpp)
     target_include_directories(evaluation_test PRIVATE "${CMAKE_BINARY_DIR}")
     target_compile_definitions(evaluation_test PRIVATE REMOTE_WEB_DIR="${CMAKE_SOURCE_DIR}/web" GIS_PACKAGES="." MODEL_DIR=".")
     target_compile_features(evaluation_test PRIVATE cxx_std_17)
