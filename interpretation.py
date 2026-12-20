@@ -10,7 +10,7 @@ def explain(kind,mask,picture,details=None):
         before=removed+common
         rate=f"{net/before:+.1%}" if before else "前期为零，无法计算比例"
         st.write(f"共同有效区内，建筑候选净变化为 {added:,} − {removed:,} = {net:+,} 像素，相对前期变化率为 {rate}。")
-        st.caption("橙色与蓝色若沿同一屋顶成对出现，优先检查影像配准和阴影。净变化不能代表全部发生变化的面积。")
+        # 讲解：橙色与蓝色若沿同一屋顶成对出现，优先检查影像配准和阴影。净变化不能代表全部发生变化的面积。
         return
     a=np.asarray(mask.convert("L"))>0
     result=binary("regions",png(a.astype("uint8")*255))
@@ -21,10 +21,12 @@ def explain(kind,mask,picture,details=None):
     n=result["regions"]
     largest=result["boxes"][0][-1]
     st.write(f"候选覆盖率 {total:,} ÷ {a.size:,} = {total/a.size:.3%}。按八邻域得到 {n:,} 个连通斑块，最大斑块占候选区域的 {largest/total:.1%}。")
-    st.caption({"建筑物提取":"相邻屋顶可能合并为同一斑块。对照屋顶边缘检查漏检，斑块数不能直接当作楼栋数。",
-        "耕地提取":"检查大片候选是否跨越道路或林带。斑块是模型划出的连续区域，不能代替地籍边界。",
-        "道路提取":"此处角点接触即算相连，通断模拟还会排除穿越障碍角点的路径，因此两处连通域数量可能不同。遮挡也可能造成假断点。"
-        }.get(kind,"覆盖率只统计预测前景。"))
+    # 讲解 · 耕地：检查大片候选是否跨越道路或林带。斑块是模型划出的连续区域，不能代替地籍边界。
+    # 讲解 · 道路：此处角点接触即算相连，通断模拟还会排除穿越障碍角点的路径，因此两处连通域数量可能不同。遮挡也可能造成假断点。
+    if kind=="建筑物提取":
+        st.caption("相邻屋顶可能合并为同一斑块。对照屋顶边缘检查漏检，斑块数不能直接当作楼栋数。")
+    elif kind not in ("耕地提取","道路提取"):
+        st.caption("覆盖率只统计预测前景。")
     if st.checkbox("定位最大的三个候选斑块",key="inspect-"+kind):
         canvas=picture.convert("RGB").copy()
         draw=ImageDraw.Draw(canvas)

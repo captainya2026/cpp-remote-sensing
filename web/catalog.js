@@ -322,6 +322,7 @@ async function loadImages() {
 }
 
 async function loadTasks() {
+  if (dataLibrary) return;
   if (loadingTasks) return;
   loadingTasks = true;
   try {
@@ -424,6 +425,18 @@ taskForm.addEventListener('submit', async (event) => {
   }
 });
 
-loadImages().catch(showError);
-loadTasks().catch(showError);
-setInterval(() => loadTasks().catch(showError), 2000);
+const dataLibrary=window.parent!==window && viewMode==="assets";
+const libraryTab=new URLSearchParams(location.search).get("view");
+if(dataLibrary && libraryTab){
+  document.documentElement.classList.add("data-view");
+  const css=document.createElement("link");
+  css.rel="stylesheet";css.href="/data.css";document.head.append(css);
+  select("register").closest("section").hidden=libraryTab!=="upload";
+  filter.closest("section").hidden=libraryTab!=="list";
+  select("register-image").previousElementSibling.hidden=true;
+}
+if(!dataLibrary||libraryTab!=="upload")loadImages().catch(showError);
+if(!dataLibrary){
+  loadTasks().catch(showError);
+  setInterval(() => loadTasks().catch(showError), 2000);
+}

@@ -42,7 +42,7 @@
 <label>红 <input type="number" name="red" min="1" value="1"></label><label>绿 <input type="number" name="green" min="1" value="2"></label><label>蓝 <input type="number" name="blue" min="1" value="3"></label></fieldset>
 <button>登记影像</button><output></output></form></details>
 <form id="find" class="panel row"><label>WGS84 范围（西、南、东、北）<input id="bbox" placeholder="-93.66,42.01,-93.64,42.03"></label><button class="go">空间检索</button><button type="button" id="reset">显示全部</button></form>
-<p id="health"></p><p id="saved" role="status"></p><div id="inventory"></div>
+<p id="saved" role="status"></p><div id="inventory"></div>
 <details class="panel"><summary>样本与标签管理</summary>
 <p>选择上方检索范围内的影像，上传同尺寸黑白 PNG。变化任务按先后顺序选择两期已对齐影像。</p>
 <form id="label-form"><div class="row"><select name="kind" id="kind" aria-label="任务"><option>建筑物提取</option><option>道路提取</option><option>耕地提取</option><option>变化监测</option><option>作物分类</option><option>作物估产</option></select><select id="first" aria-label="原图或前期"></select><select id="second" aria-label="后期" hidden></select></div>
@@ -93,7 +93,7 @@
 <div id="materialsPanel"><p>上传 WGS84 经纬度 GeoJSON，或黑白二值 PNG 掩膜。</p>
 <form id="materialForm"><select name="kind" aria-label="资料类别"><option>地块</option><option>保护区</option><option>道路</option><option>参考掩膜</option></select><input type="file" required name="file" aria-label="资料文件" accept=".png,.json,.geojson"><button>登记资料</button></form><details><summary>在有坐标的影像上绘制地块或保护区</summary>
 <label>底图 <select id="drawImage"></select></label>
-<p>依次点击边界顶点，至少三点。下载后可在上方登记。</p>
+<!-- 讲解：至少依次点选三个边界顶点，下载后可在“登记资料”中导入。 -->
 <div style="position:relative;width:min(100%,760px)">
 <img id="drawBase" alt="边界底图" style="display:block;width:100%;cursor:crosshair">
 <svg id="drawOverlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><polygon fill="#46c89866" stroke="#ffcf46" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div>

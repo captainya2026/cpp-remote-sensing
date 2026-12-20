@@ -52,7 +52,7 @@ def classification(db):
     matrix=pd.DataFrame(result["matrix"],index=labels,columns=labels)
     st.metric("留出样本准确率",f"{result['accuracy']:.2%}")
     st.bar_chart(pd.DataFrame({"各类召回率 (%)":100*np.diag(matrix)/matrix.sum(axis=1)}))
-    st.caption("行是调查类别，列是模型预测。对角线表示正确分类。")
+    # 讲解：行是调查类别，列是模型预测。对角线表示正确分类。
     st.dataframe(matrix)
     key=st.selectbox("检查一类作物",labels)
     errors=matrix.loc[key].drop(key)

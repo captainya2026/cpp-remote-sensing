@@ -1,0 +1,39 @@
+/* Shared by the three data-management pages only. */
+.data-pane {display:flex;flex-direction:column;background:#fff;border:1px solid #d7e5eb;border-radius:.8rem;height:calc(100dvh - 7rem);min-height:29rem;overflow:hidden}
+.data-pane nav {display:flex;gap:1.3rem;flex-wrap:wrap;margin:0 clamp(1rem,3vw,2rem);padding-top:.85rem;border-bottom:1px solid #d7e5eb}
+.data-pane a {padding:.65rem .1rem;color:#496574;text-decoration:none;font-size:.94rem;font-weight:600;border-bottom:3px solid transparent}
+.data-pane a:hover,.data-pane a[aria-current]{color:#006b6b;border-color:#007a76}
+.data-pane iframe {width:100%;flex:1;border:0;min-height:0}
+html.data-view,html.data-view body {background:white;color:#153545;font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif;margin:0}
+.data-view [hidden],.data-view header,.data-view footer,.data-view main h1,.data-view #assets>details>summary,.data-view #materialsPanel details>summary,.data-view #register-image,.data-view #library,.data-view #notice:empty {display:none!important}
+.data-view body main,.data-view body main.wrap {width:100%;max-width:none;margin:0;padding:1.4rem clamp(1rem,3vw,2rem);box-sizing:border-box}
+.data-view body main .panel,.data-view details,.data-view .heading {margin:0;padding:0;border:none;background:white;overflow:visible}
+.data-view main p:first-child {margin-top:0}
+.data-view form,.data-view form .row,.data-view #farmLabel:not([hidden]),.data-view #yieldFields:not([hidden]) {display:flex;flex-wrap:wrap;align-items:end;gap:1rem}
+.data-view #label-form>.row,.data-view #label-form fieldset,.data-view #uploadImage p {width:100%;margin:0}
+.data-view label {display:grid;gap:.35rem;min-width:0;max-width:100%;color:#294e60;font-weight:500;font-size:.92rem}
+.data-view label:has(input[type=checkbox]){display:block;flex-basis:100%}
+.data-view :is(input,select,button){box-sizing:border-box;max-width:100%;font:inherit;border-radius:7px}
+.data-view body :is(input:not([type=checkbox]),select){background:#f1f7fa;color:#153545;border:1px solid #ccdee5;min-height:40px;padding:.45rem .7rem;width:100%}
+.data-view input[type=file]::file-selector-button{border:0;background:#dceeee;color:#07595d;padding:.3rem .65rem;border-radius:4px;margin-right:.7rem;cursor:pointer}
+.data-view body button {padding:.48rem .95rem;background:white;border:1px solid #bad4dc;color:#006463;font-size:.9rem;cursor:pointer;min-height:38px}
+.data-view body button:hover{background:#e4f4f4}
+.data-view body :is(form button:not([type=button]),#drawSave){background:#006b6b;color:white;border-color:#006b6b}
+.data-view body :is(td,.actions) button{padding:.3rem .65rem;min-height:32px;font-size:.86rem}
+.data-view body button:is(.danger,[data-label]){color:#a33d3d;border-color:#e2bcbc}
+.data-view .scroll{overflow:auto;max-width:100%;margin:0;border:0;border-radius:0}
+.data-view th,.data-view td{font-size:.9rem;padding:.7rem .9rem}
+.data-view th{background:#eff6f8;color:#345765}
+.data-view .records li{padding:.8rem 0}
+.data-view .actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.data-view form+output,.data-view [role=status]{color:#006b6b}
+.data-view #drawBase{margin:0}
+.data-view #materialsPanel details>div{margin-bottom:1rem}
+.data-view #label-form label:has(select[id=first]),.data-view #label-form label:has(select[id=second]),.data-view #farmLabel label:has(#seasonImages){flex:1 1 260px}
+.data-view #label-form input[type=number]{max-width:145px}
+.data-view .data-empty{padding:2rem 1rem;text-align:center;background:#f5fafb;border-radius:8px;color:#415e6d}
+@media(max-width:760px){.data-pane nav{gap:.4rem 1rem}.data-pane{height:78dvh}.data-view form label{width:100%}.data-view body main{padding:1rem}}
+
+.data-view.embedded main > .panel + .panel:has(#filter){border:0;padding-top:0}
+.data-view #drawUndo{margin-right:.75rem}
+.data-view #drawStatus{margin-left:.75rem}

@@ -196,7 +196,7 @@ $("example").onclick=handle(()=>study(""));
 $("csv").onchange=handle(async()=>{const f=$("csv").files[0];if(!f?.size)throw Error("请选择非空地块表");await study(await f.text())});
 async function labels(){
  const rows=await (await fetch("/desk/labels")).json();
- $("label-list").innerHTML=rows.length?table(["编号","任务","影像","地块与调查","来源","版本","操作"],rows.map(r=>[r.id,escapeHTML(r.kind),escapeHTML(r.ids.map((id,i)=>id+(r.dates?.[i]?" ("+r.dates[i]+")":"")).join(" → ")),escapeHTML(r.plot?[r.plot,r.year,r.season,r.crop,r.kind==="作物估产"&&r.label!=null?r.label+" kg/ha":""].filter(v=>v!=="").join(" · "):"—"),escapeHTML(r.source),escapeHTML(r.version),(r.plot?'<button data-predict="'+r.id+'">预测</button> ':'<a target="_blank" rel="noopener" href="/desk/labels/'+r.id+'/mask">查看掩膜</a> ')+'<button data-label="'+r.id+'">删除样本</button>'])):"暂无标注样本";
+ $("label-list").innerHTML=rows.length?table(["编号","任务","影像","地块与调查","来源","版本","操作"],rows.map(r=>[r.id,escapeHTML(r.kind),escapeHTML(r.ids.map((id,i)=>id+(r.dates?.[i]?" ("+r.dates[i]+")":"")).join(" → ")),escapeHTML(r.plot?[r.plot,r.year,r.season,r.crop,r.kind==="作物估产"&&r.label!=null?r.label+" kg/ha":""].filter(v=>v!=="").join(" · "):"—"),escapeHTML(r.source),escapeHTML(r.version),(r.plot?panel==="samples"?"":'<button data-predict="'+r.id+'">预测</button> ':'<a target="_blank" rel="noopener" href="/desk/labels/'+r.id+'/mask">查看掩膜</a> ')+'<button data-label="'+r.id+'">删除样本</button>'])):"暂无标注样本";
  $("label-list").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{
   if(b.dataset.predict){
    const row=rows.find(r=>r.id===+b.dataset.predict);
@@ -224,19 +224,35 @@ $("label-form").onsubmit=handle(async()=>{
    crop:$("surveyCrop").value.trim(),raw:$("surveyYield").value===""?null:+$("surveyYield").value,unit:$("yieldUnit").value});
   if(!meta.plot||meta.ids.length<3)throw Error("请登记地块并选择至少三个日期的影像");
  }
- if(meta.ids.includes(0))throw Error("请先在影像解译中导入影像");
+ if(meta.ids.includes(0))throw Error("请先在影像库登记影像");
+ if(kind==="变化监测"&&meta.ids[0]===meta.ids[1])throw Error("请选择不同的前后期影像");
+ const ref=$("sampleReference")?.value;
+ if(!kind.startsWith("作物")&&ref){
+  const response=await fetch("/tools/material/"+ref);
+  if(!response.ok)throw Error("参考掩膜已不可用，请刷新后重新选择");
+  data.set("mask",await response.blob(),"reference.png");
+ }
  data.set("meta",JSON.stringify(meta));
- await api("/desk/labels",data);await labels();
+ await api("/desk/labels",data);
+ if(panel==="samples"&&view==="add"){
+  $("label-form").elements.mask.value="";
+  saved($("label-form"),"样本已登记");
+ }else await labels();
 });
 async function inventory(){
  const box=$("bbox").value.trim(),rows=await desk("search",box?{bbox:box.split(/[,， ]+/).map(Number)}:{});
- $("first").innerHTML=$("second").innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+' '+escapeHTML(r.name)+'</option>').join("");
+ if(panel!=="spatial"){
+  $("first").innerHTML=$("second").innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+' '+escapeHTML(r.name)+'</option>').join("");
  $("seasonImages").innerHTML=optionsFor(rows.map(r=>[r.id,r.date+" · "+r.name]));
  $("fieldId").innerHTML=optionsFor((await toolsApi("materials")).filter(r=>r[2]==="地块"));
  await labels();
- const c=await desk("check");
- $("health").textContent="共 "+c.images+" 幅影像，已建立空间索引 "+c.indexed+" 幅。本次匹配 "+rows.length+" 幅。数据库检查 "+c.check+"，外键异常 "+c.foreign+" 条。";
+ }
+ // 讲解：影像总数、空间索引数和本次匹配数含义不同，数据库完整性与外键异常可通过 /desk/check 核对。
  $("inventory").innerHTML=table(["预览","名称","采集日期","尺寸","波段","空间范围","操作"],rows.map(r=>['<img alt="影像" src="/api/catalog/'+r.id+'/preview">',escapeHTML(r.name),escapeHTML(r.date),r.width+" × "+r.height,r.bands,escapeHTML(r.extent?JSON.parse(r.extent).map(x=>x.toFixed(4)).join(", "):r.note),'<button data-remove="'+r.id+'">删除</button>']));
+ if(panel==="spatial"){
+  $("inventory").querySelectorAll("tr").forEach(tr=>tr.lastElementChild.remove());
+  return;
+ }
  $("inventory").querySelectorAll("button").forEach(b=>b.onclick=handle(async()=>{if(confirm("删除此影像及关联成果？")){await api("/api/catalog/"+b.dataset.remove,"","DELETE");await inventory()}}));
 }
 $("backup").onclick=handle(async()=>{$("saved").textContent="已备份至 "+(await desk("backup")).file});
@@ -269,7 +285,7 @@ async function jobs(){
  }));
  $("events").innerHTML=table(["内部编号","状态","UTC"],(await desk("check")).events.map(r=>r.map(escapeHTML)));
 }
-$("refresh").onclick=handle(jobs);page("work");inputs().catch(error);
+$("refresh").onclick=handle(jobs);page("work");
 fetch("/api/health").then(r=>$("service").textContent=r.ok?"本机服务在线":"连接异常").catch(error);
 
 $("season").onsubmit=handle(async event=>{
@@ -414,10 +430,15 @@ async function loadTools(){
  if(mode==="quality")return;
  if(mode==="downloads")return loadDownloads();
  if(mode==="materials"){
+  if(dataView&&view==="add")return;
+  if(!dataView||view==="draw"){
   const images=await desk("search",{});
   $("drawImage").innerHTML=optionsFor(images.map(i=>[i.id,i.name]));
   $("drawImage").onchange();
+  if(dataView)return;
+  }
   const list=await toolsApi("materials");
+  if(!list.length){$("materialsList").textContent="暂无参考资料";return}
   $("materialsList").innerHTML=table(["资料","类型","字节","查看"],list.map(([id,name,kind,size])=>
    ['<a download="'+escapeHTML(name)+'" href="/tools/material/'+id+'">'+escapeHTML(name)+'</a>',escapeHTML(kind),size,
     kind==="参考掩膜"?'<img alt="掩膜" width="92" src="/tools/material/'+id+'">':'<button data-geometry="'+id+'">查看范围</button>']));
@@ -484,7 +505,11 @@ $("geoForm").onsubmit=handle(async()=>{
  }finally{button.disabled=false}
 });
 $("materialForm").onsubmit=handle(async e=>{
- await toolsApi("add",new FormData(e.target));e.target.reset();await loadTools();
+ await toolsApi("add",new FormData(e.target));e.target.reset();
+ if(dataView){
+  e.target.elements.namedItem("kind").onchange();
+  saved(e.target,"资料已登记");
+ }else await loadTools();
 });
 $("materialsList").onclick=e=>{if(e.target.dataset.geometry)handle(async e=>{
  const id=e.target.dataset.geometry;
@@ -526,7 +551,7 @@ $("uploadImage").onsubmit=handle(async e=>{
  data.set("name",file.name);
  const result=await api("/api/catalog",data);
  form.querySelector("output").textContent="已登记影像 #"+result.image_id;
- await inventory();
+ if(panel!=="import")await inventory();
 });
 let vertices=[];
 function plotVertices(){
@@ -547,22 +572,108 @@ $("drawSave").onclick=handle(async()=>{
  a.href=URL.createObjectURL(new Blob([JSON.stringify(polygon)],{type:"application/geo+json"}));
  a.download="survey-boundary.geojson";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 });
-const panel=new URLSearchParams(location.search).get("panel");
-if(panel==="import"){
- document.querySelector("header").hidden=true;
- page("assets");$("uploadPanel").open=true;
- [...$("assets").children].forEach(el=>el.hidden=el.id!=="uploadPanel");
+const params=new URLSearchParams(location.search);
+const panel=params.get("panel"),view=params.get("view");
+const dataView=view&&["materials","samples","spatial","import","downloads"].includes(panel);
+if(dataView){
+ document.documentElement.classList.add("data-view");
+ const css=document.createElement("link");
+ css.rel="stylesheet";css.href="/data.css";document.head.append(css);
 }
-if(panel==="samples"){
+function labelField(control,title){
+ const label=document.createElement("label");
+ control.before(label);label.append(title,control);
+ return label;
+}
+function saved(form,message){
+ let note=form.querySelector("output");
+ if(!note){note=document.createElement("output");note.setAttribute("role","status");form.append(note)}
+ note.textContent=message;
+}
+async function samplePage(){
+ page("assets");
+ document.querySelector("header").hidden=true;
+ const form=$("label-form"),section=form.closest("details");
+ for(const child of $("assets").children)child.hidden=child!==section;
+ section.open=true;
+ const adding=view==="add"||!view;
+ form.hidden=!adding;
+ $("label-list").hidden=view==="add";
+ const hint=section.querySelector("p");
+ hint.hidden=true;
+ if(!adding)return labels();
+ const mask=form.elements.mask;
+ labelField($("kind"),"样本类型");
+ const before=labelField($("first"),"关联影像");
+ const after=labelField($("second"),"后期影像");
+ const tag=labelField(mask,"标签掩膜 · 同尺寸黑白 PNG");
+ const reference=document.createElement("select");
+ reference.id="sampleReference";
+ tag.before(reference);
+ const referenceLabel=labelField(reference,"掩膜来源");
+ reference.onchange=()=>{
+  const existing=!!reference.value;
+  tag.hidden=mask.disabled=mask.hidden=existing||$("first").hidden;
+ };
+ labelField($("yieldUnit"),"单产单位");
+ const update=$("kind").onchange;
+ $("kind").onchange=()=>{
+  update();
+  before.hidden=$("first").hidden;
+  referenceLabel.hidden=before.hidden||reference.options.length<2;
+  reference.onchange();
+  after.hidden=$("second").hidden;
+  before.firstChild.nodeValue=after.hidden?"关联影像":"前期影像";
+  if(form.querySelector("output"))form.querySelector("output").textContent="";
+ };
+ $("kind").onchange();
+ const [rows,materials]=await Promise.all([desk("search",{}),toolsApi("materials")]);
+ const options=optionsFor(rows.map(r=>[r.id,["#"+r.id,r.name,r.date&&!r.name.includes(r.date)?r.date:""].filter(Boolean).join(" · ")]));
+ $("first").innerHTML=$("second").innerHTML=$("seasonImages").innerHTML=options;
+ $("fieldId").innerHTML=optionsFor(materials.filter(r=>r[2]==="地块"));
+ reference.innerHTML=optionsFor([["","本次上传"],...materials.filter(r=>r[2]==="参考掩膜")]);
+ $("kind").onchange();
+ if(!rows.length){
+  saved(form,"影像库暂无可关联的影像");
+  form.querySelector("button").disabled=true;
+ }
+}
+if(panel==="import"||panel==="spatial"){
  document.querySelector("header").hidden=true;
  page("assets");
- $("label-form").closest("details").open=true;
- $("uploadPanel").hidden=true;
- $("label-form").closest("details").parentElement.querySelectorAll(":scope > :not(details)").forEach(n=>n.hidden=true);
- inventory().catch(error);
-}
-if([...$("operation").options].some(o=>o.value===panel)){
+ const ids=panel==="import"?["uploadPanel"]:["find","inventory","saved"];
+ for(const child of $("assets").children)child.hidden=!ids.includes(child.id);
+ $("uploadPanel").open=panel==="import";
+ if(panel==="spatial"){
+  $("find").append($("backup"));
+  $("backup").type="button";
+  inventory().catch(error);
+ }else if(dataView){
+  const file=$("uploadImage").elements.image;
+  file.accept=".tif,.tiff";$("stretch").checked=true;$("stretch").onchange();
+  $("uploadImage").querySelector("p").textContent="多波段 GeoTIFF · 最大 64 MiB，最多 1600 万像素";
+ }
+}else if(panel==="samples"){
+ samplePage().catch(error);
+}else if([...$("operation").options].some(o=>o.value===panel)){
  document.querySelector("header").hidden=true;
  $("operation").parentElement.hidden=true;
- $("operation").value=panel;page("tools");loadTools().catch(error);
-}
+ $("operation").value=panel;page("tools");
+ if(panel==="materials"&&dataView){
+  const form=$("materialForm"),draw=$("drawImage").closest("details");
+  $("materialsPanel").querySelector("p").hidden=true;
+  $("materialsList").hidden=view!=="list";
+  form.hidden=view!=="add";draw.hidden=view!=="draw";draw.open=!draw.hidden;
+  const kind=form.elements.namedItem("kind"),file=form.elements.namedItem("file");
+  labelField(kind,"资料类别");
+  const fileLabel=labelField(file,"资料文件");
+  kind.onchange=()=>{
+   const mask=kind.value==="参考掩膜";
+   file.accept=mask?".png":".geojson,.json";
+   fileLabel.firstChild.nodeValue=mask?"参考掩膜 · 黑白 PNG":"边界或线段 · WGS84 GeoJSON";
+   file.value="";
+  };
+  kind.onchange();
+ }
+ loadTools().catch(error);
+}else inputs().catch(error);

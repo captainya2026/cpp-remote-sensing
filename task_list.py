@@ -12,7 +12,7 @@ def jobs(db,items,types):
     d.button("刷新")
     matched=[r for r in rows if (kind=="全部案例" or r[3]==kind) and (status=="全部状态" or r[5]==status)
              and q in (str(r[2])+" "+r[4]).casefold()]
-    st.caption(f"显示 {len(matched)} / {len(rows)} 条记录　·　选择一行管理编号或删除结果")
+    # 讲解：记录数按当前筛选条件统计，选中一行后可管理编号或删除结果。
     if not matched:
         st.info("没有符合条件的记录。")
         return

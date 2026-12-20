@@ -79,8 +79,8 @@ def workspace(mode,db,items,describe):
     kind=KINDS[mode]
     template=st.radio("数据来源",["模板案例","上传自己的影像"],horizontal=True)=="模板案例"
     pair=mode=="changes"
-    if mode=="cropland":st.caption("2021 年带坐标影像优先显示 FLAIR 与 ESA WorldCover 一致的耕地。其他影像仅作候选。候选耕地包含农业用地和翻耕地，排除葡萄园，休耕地无法单独识别。")
-    if pair:st.caption("选择同一区域的两期带坐标 GeoTIFF，按日期先后比较共同有效区。")
+    # 讲解：2021 年带坐标影像优先显示 FLAIR 与 ESA WorldCover 一致的耕地。其他影像仅作候选。候选耕地包含农业用地和翻耕地，排除葡萄园，休耕地无法单独识别。
+    # 讲解：选择同一区域的两期带坐标 GeoTIFF，按日期先后比较共同有效区。
     if template:
         area=st.selectbox("NAIP 教学样区",list(e.AREAS),index=0 if mode=="cropland" else 3)
         dates=list(e.PRODUCTS)
