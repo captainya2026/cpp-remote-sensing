@@ -48,18 +48,18 @@ CMake 首次配置会校验并缓存 nlohmann/json 3.11.3 和 ONNX Runtime 1.19.
 - SpatialCatalog 使用独立 app_migrations 记录升级，保留旧目录的 user_version。首次检索时以 GDAL 将影像边界加密采样并转换为 WGS84，缓存空间范围并维护 R*Tree。检索是外包矩形相交，非精确多边形相交，不支持跨日期变更线的查询。缺少地理坐标时仅参与普通检索。
 - job_events 记录升级后任务状态的变化。run_inputs 关联专题任务及其输入影像，保留历史编号。检查使用 quick_check 和 foreign_key_check。备份通过 VACUUM INTO 写入 data/backups。恢复时应先退出所有服务，在保留原库副本后用验证过的快照恢复 catalog.sqlite3。
 
-## 在新电脑运行
-安装 Visual Studio 2022 或更新版本的 C++ 桌面开发工具及 Windows SDK、CMake、64 位 OpenCV（含 DNN）与 64 位 Python 3.11 或以上版本。在仓库根目录用 PowerShell 执行下列命令。OpenCV 安装位置不同请相应修改。
+## Windows x64 一键部署
 
-    py -3 -m venv build/gis-env
-    .\build\gis-env\Scripts\python -m pip install -r requirements-gis.txt onnx
-    .\build\gis-env\Scripts\python scripts/fetch_models.py
-    cmake -S . -B build -DOpenCV_DIR=C:/opencv/build
-    cmake --build build --config Release
-    $env:PATH="C:/opencv/build/x64/vc16/bin;$env:PATH"
-    .\build\Release\remote_backend.exe
+用 Git 克隆仓库后，在项目根目录双击「首次安装.bat」。首次运行需要联网，预留安装开发工具和下载模型的时间与磁盘空间。脚本会优先复用已有安装，缺少工具时通过 WinGet 请求安装 Visual Studio 2022 Build Tools、CMake 或 Python 3.12。系统可能要求确认许可、管理员权限或重启。已有 Visual Studio 但缺 SDK 时，用 Visual Studio Installer 补装 Windows SDK。使用 64 位 Python 3.11 及以上版本。没有 WinGet 时请先自行安装上述工具。
 
-在第二个终端运行 .\scripts\start-gis.ps1 。打开 http://127.0.0.1:8080 ，专题服务位于 http://127.0.0.1:8501 。模型源地址及 SHA-256 见 model-sources.json。模型约占 460 MB，下载、转换和校验在本机进行。运行记录保存在 data 目录。
+- 「首次安装.bat」创建 build/gis-env，安装 Python 依赖，校验并准备 OpenCV、模型和教学数据，编译 Release 后端和 C++ 启动器。OpenCV 优先查找 OpenCV_DIR、已有 CMake 缓存及 C:/opencv/build，找不到时使用带 SHA-256 校验的 OpenCV 4.14.0 Windows 自解压包，解压到 build/deps。可在 PowerShell 运行 .\scripts\setup.ps1 -NoInstall 禁止自动安装系统工具及解压 OpenCV，此选项仍会配置项目依赖。
+- 「启动平台.bat」首次启动自动执行安装，后续执行增量编译。日常直接双击根目录 Launcher.exe 可跳过编译。等后端和 Streamlit 都就绪后自动打开 http://127.0.0.1:8080/ 。重复启动只打开网页。启动器窗口可最小化，关闭窗口会关闭本次托管的服务。
+- 「关闭平台.bat」向本项目启动器发出关闭请求。队列有任务时会等待，建议在没有上传、同步计算或下载操作时关闭。使用旧方式手动启动的服务需要从原终端停止。端口 8080、8501 被占用时不会强制结束其他程序。
+- 「检查环境.bat」检查工具链、Python 环境、模型、教学数据和编译产物。更新代码前先关闭平台，git pull 后双击「启动平台.bat」。依赖变化、首次安装中断或缺少文件时重跑「首次安装.bat」。不要复制其他电脑的 build 文件夹。生成的 Launcher.exe、build、models、datasets 和 data 不提交 Git。若项目整体移动，请在新位置重新配置构建环境。
+
+模型来源和校验值在 config/model-sources.json。scripts/fetch_datasets.py 准备 Winnipeg、AGIcam 小麦与大麦数据和六幅 NAIP 教学影像。影像范围和时相在 config/teaching.json。模板优先使用已入库记录，再使用本地样例，其余样区和在线核验仍需要网络。运行时自动建立本机 SQLite 数据库，不会获取他人的上传影像和任务。样例下载校验失败时请核对来源，不要直接跳过校验。
+
+启动器日志位于 build/launcher.log、build/backend.log 和 build/streamlit.log。需要单独调试服务时可在两个终端分别运行 .\build\Release\remote_backend.exe 和 .\scripts\start-gis.ps1 。关闭平台后运行 .\tests\windows\launcher.ps1 可测试端口保护、重复启动、健康检查和关闭。Launcher.exe 支持 --headless、--status 和 --stop，状态查询退出码 0 表示就绪、2 表示服务尚未就绪、3 表示没有运行中的启动器。
 
 ## 验收
 先启动 C++ 后端，然后运行：

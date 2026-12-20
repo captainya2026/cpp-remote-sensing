@@ -11,5 +11,37 @@
     "2021-08-18": "ia_m_4209359_se_15_060_20210818",
     "2023-09-02": "ia_m_4209359_se_15_030_20230902_20240104",
     "2025-08-13": "ia_m_4209359_se_15_060_20250813"
+  },
+  "samples": {
+    "mixed": {
+      "area": "Ames 城乡交界",
+      "date": "2021-08-18",
+      "sha256": "88df6188808b9f19df4cc1b4101da59b051b78ab4bfb8b7121f9f234ea1be2ab"
+    },
+    "soy": {
+      "area": "CDL Soy",
+      "date": "2021-08-18",
+      "sha256": "95a95040dfeb7ae465aaf2162953e671098e6f41d1d3127366b6a5d3ff8ec820"
+    },
+    "before": {
+      "area": "Ames A",
+      "date": "2021-08-18",
+      "sha256": "91815e3ba275716b18335dc5cc28bcbfbd055184435ab836d68b6baf029cbc00"
+    },
+    "after": {
+      "area": "Ames A",
+      "date": "2023-09-02",
+      "sha256": "de86244c7816517149ac8f1190362d8f81fbfaaf43603580f6555c1e1c054c2e"
+    },
+    "latest": {
+      "area": "Ames A",
+      "date": "2025-08-13",
+      "sha256": "9ae9df5025fe45535461afb2ece1003af88ba5398fb5e4c8c3ca3895736c50cf"
+    },
+    "corn": {
+      "area": "CDL Corn",
+      "date": "2021-08-18",
+      "sha256": "c5f36dbb2f6eb349ea5214bef135f297632557658e978339bb48738f161a8431"
+    }
   }
 }

@@ -66,7 +66,15 @@ public:
         };
         if(auto id=existing())return id;
         string size=area=="Ames 城乡交界"?"1536x1152":"512x512";
-        auto content=fetch("/api/data/v1/item/bbox/"+bounds+"/"+size+".tif?collection=naip&item="+scene+"&assets=image");
+        string content;
+        for(const auto& entry:config.at("samples").items()){
+            if(entry.value().at("area")!=area||entry.value().at("date")!=date)continue;
+            auto file=app::root/"datasets"/"public_samples"/(entry.key()+".tif");
+            ifstream cache(file,ios::binary);
+            if(cache)content.assign(istreambuf_iterator<char>(cache),istreambuf_iterator<char>());
+            break;
+        }
+        if(content.empty())content=fetch("/api/data/v1/item/bbox/"+bounds+"/"+size+".tif?collection=naip&item="+scene+"&assets=image");
         GeoRaster raster(content);
         if(!raster.referenced||raster.bands<4||!cv::countNonZero(raster.valid()))throw runtime_error("无有效覆盖");
         auto png=ImageEngine::png(raster.rgb());
