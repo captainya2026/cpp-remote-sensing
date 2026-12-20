@@ -1,4 +1,5 @@
 #include "repositories.hpp"
+#include "../core/performance.hpp"
 #include "../engine/image_quality.hpp"
 #include "../gis/geodata.hpp"
 #include "../core/worker_pool.hpp"
@@ -393,12 +394,15 @@ private:
             request.path = request.get_param_value("threshold") == "buildings"
                 ? "/api/images/buildings" : "/api/images/threshold";
             request.set_header("Content-Type", "multipart/form-data");
+            analysis::Timer timer;
             Response output;
             try {
                 analyze(request, output);
             } catch (const std::exception&) {
                 output.status = 500;
             }
+            analysis::performance().record(request.path=="/api/images/buildings"?"建筑物提取":"阈值处理",
+                timer.elapsed(),output.get_header_value("Content-Type")=="image/png");
             lock.lock();
             if (output.get_header_value("Content-Type") == "image/png") {
                 Statement save(storage.db,

@@ -124,7 +124,7 @@ function bindPolygon(form){
  observer.observe(image);
 }
 function reportForm(key){
- return '<details><summary>空间统计与精度报告</summary><form data-job="'+key+'"><p>单击上图添加凸多边形顶点，留空统计全图。也可按顺序填写凸多边形顶点，坐标从左上角 (0,0) 开始，先列后行。</p><button type="button" data-undo>撤销顶点</button> <button type="button" data-reset>清空范围</button> <label>像素范围 <input name="roi" placeholder="[[0,0],[50,0],[50,50],[0,50]]"></label><p>可选同网格的单通道 0/255 PNG 真值掩膜。变化检测以新增与减少的并集为前景。请先确认空间配准。</p><input aria-label="参考掩膜" type="file" accept=".png"><button>生成并归档报告</button> <output></output></form></details>';
+ return '<details><summary>空间统计与精度报告</summary><form data-job="'+key+'"><p>单击上图添加不自交的多边形顶点，留空统计全图。也可按顺序填写不自交的多边形顶点，坐标从左上角 (0,0) 开始，先列后行。</p><button type="button" data-undo>撤销顶点</button> <button type="button" data-reset>清空范围</button> <label>像素范围 <input name="roi" placeholder="[[0,0],[50,0],[50,50],[0,50]]"></label><p>可选同网格的单通道 0/255 PNG 真值掩膜。变化检测以新增与减少的并集为前景。请先确认空间配准。</p><input aria-label="参考掩膜" type="file" accept=".png"><button>生成并归档报告</button> <output></output></form></details>';
 }
 $("results").onsubmit=handle(async event=>{
  const form=event.target, data=new FormData(form),file=form.querySelector("input[type=file]").files[0];

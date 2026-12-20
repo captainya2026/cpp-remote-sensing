@@ -1,7 +1,6 @@
 import json
 import io
 from pathlib import Path
-import numpy as np
 import pandas as pd
 import streamlit as st
 from services.survey_engine import native,batch
@@ -51,13 +50,21 @@ def classification(db):
     names=["玉米","豌豆","油菜","大豆","燕麦","小麦","阔叶作物"]
     labels=[names[int(i)-1] for i in result["labels"]]
     matrix=pd.DataFrame(result["matrix"],index=labels,columns=labels)
-    st.metric("留出样本准确率",f"{result['accuracy']:.2%}")
-    st.bar_chart(pd.DataFrame({"各类召回率 (%)":100*np.diag(matrix)/matrix.sum(axis=1)}))
+    summary=native("classification",result["matrix"])
+    st.metric("留出样本准确率",f"{summary['accuracy']:.2%}")
+    st.bar_chart(pd.DataFrame({"各类召回率 (%)":[100*r["recall"] if r["recall"] is not None else None for r in summary["rows"]]},index=labels))
     # 讲解：行是调查类别，列是模型预测。对角线表示正确分类。
     st.dataframe(matrix)
     key=st.selectbox("检查一类作物",labels)
-    errors=matrix.loc[key].drop(key)
-    st.write(f"{key} 有 {matrix.loc[key].sum()} 个测试样本，其中 {errors.sum()} 个误判。最常混淆为 {errors.idxmax()}，共 {errors.max()} 个。")
+    row=summary["rows"][labels.index(key)]
+    message=f"{key} 有 {row['support']} 个测试样本，其中 {row['errors']} 个误判。"
+    if row["confused"] is not None:
+        message+=f"最常混淆为 {labels[row['confused']]}，共 {row['mistakes']} 个。"
+    st.write(message)
+    with st.expander("分类精度与宏平均 F1"):
+        st.metric("宏平均 F1",f"{summary['macroF1']:.3f}")
+        st.dataframe(pd.DataFrame(summary["rows"],index=labels)[["precision","recall","f1"]].rename(
+            columns={"precision":"精确率","recall":"召回率","f1":"F1"}))
     st.download_button("下载混淆矩阵",matrix.to_csv().encode("utf-8-sig"),"confusion.csv")
 
 def read_series(files,polygons,labels,red,nir):

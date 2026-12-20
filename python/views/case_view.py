@@ -29,6 +29,35 @@ def render(db,kind,row):
     st.write("　".join(f"{k}  {v}" for k,v in details.items()))
     st.download_button("下载结果 PNG",row["result"],f"{kind}-{row['id']}.png")
 
+    key=("B" if kind=="建筑物提取" else "S")+str(row["id"])
+    with st.expander("空间统计与模型评价"):
+        with st.form("report-"+key):
+            roi=st.text_input("分析范围 · 留空统计全图",placeholder="按列、行填写顶点，如 [[0,0],[80,0],[60,50],[0,40]]")
+            truth=st.file_uploader("可选参考掩膜 · 同尺寸单通道 0/255，变化监测标注新增与减少的并集",type=["png","tif","tiff"],key="truth-"+key)
+            create=st.form_submit_button("生成并归档 HTML 报告")
+        if create:
+            files={"roi":(None,roi.strip())}
+            if truth:files["truth"]=(truth.name,truth.getvalue())
+            response=e.requests.post(e.API.removesuffix("/api")+"/desk/report/"+key,files=files,timeout=60)
+            if response.ok:st.success("报告已保存，可在任务管理中再次下载。")
+            else:st.error(response.json().get("error","请检查输入"))
+        report_links(key)
+
+def report_links(key,manage=False):
+    base=e.API.removesuffix("/api")+"/desk/"
+    entries=e.requests.get(base+"reports",timeout=10).json()
+    matches=[item for item in entries if item[1]==key]
+    for number,_,created in (matches if manage else matches[:1]):
+        url=base+"report/"+str(number)
+        st.link_button(f"查看报告 #{number} · {created} UTC",url)
+        if manage:
+            with st.popover(f"管理报告 #{number}"):
+                response=e.requests.get(url,timeout=10)
+                if response.ok:st.download_button("下载 HTML",response.content,f"{key}-{number}.html",key=f"save-{number}")
+                if st.button("确认删除此报告",key=f"remove-{number}"):
+                    e.requests.delete(url,timeout=10).raise_for_status()
+                    st.rerun()
+
 BUILD="""SELECT id,json_array(image_id) params,result,error detail,state status,white FROM tasks WHERE requested_threshold='buildings'"""
 def read(db,kind,i):
     if kind=="建筑物提取":
@@ -39,10 +68,7 @@ def read(db,kind,i):
     return db.execute("SELECT * FROM runs WHERE id=? AND kind=?",(i,kind)).fetchone()
 
 def layers(db,items):
-    result=e.requests.post(e.API.removesuffix("/api")+"/desk/history",timeout=20)
-    result.raise_for_status()
-    options=[(r["type"],int(r["key"][1:])," → ".join(items.get(i,{}).get("name","原图已移除") for i in r["ids"]))
-             for r in result.json() if r["status"] in ("completed","完成")]
+    options=e.native("layers",{})
     if not options:
         st.info("尚无可展示的提取或变化图层")
         return
@@ -51,9 +77,7 @@ def layers(db,items):
     if row:render(db,kind,row)
 
 def latest(db,kind):
-    head=next((dict(id=r[1],status=r[5]) for r in e.native("jobs",{}) if r[3]==kind),None)
-    if not head and kind=="建筑物提取":
-        head=db.execute(BUILD+" ORDER BY id DESC LIMIT 1").fetchone()
+    head=e.native("latest",{"kind":kind})
     if not head:return
     st.subheader("最近一次分析")
     if head["status"] in ("running","queued","排队","运行中"):
@@ -66,14 +90,17 @@ def latest(db,kind):
                 st.info("正在处理，完成后自动显示结果")
         poll()
     elif head["status"] in ("failed","失败"):
-        st.error(read(db,kind,head["id"])["detail"])
+        failed=read(db,kind,head["id"])
+        if failed:st.error(failed["detail"])
     else:
-        render(db,kind,read(db,kind,head["id"]))
+        current=read(db,kind,head["id"])
+        if current:render(db,kind,current)
         return
-    prev=db.execute(sql+(" AND state='completed'" if building else " AND status='完成'")+" ORDER BY id DESC LIMIT 1",args).fetchone()
-    if prev:
-        st.caption("上一次成功结果")
-        render(db,kind,read(db,kind,prev["id"]))
+    if head["success"]:
+        previous=read(db,kind,head["success"])
+        if previous:
+            st.caption("上一次成功结果")
+            render(db,kind,previous)
 
 def workspace(mode,db,items,describe):
     kind=KINDS[mode]

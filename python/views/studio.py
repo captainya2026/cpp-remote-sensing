@@ -9,7 +9,7 @@ from views.case_view import read
 COLORS={"建筑物提取":"#ef775d","耕地提取":"#58bd71","道路提取":"#2996ee"}
 
 def projects(db):
-    return list(db.execute("SELECT * FROM projects ORDER BY id DESC"))
+    return e.native("projects",{})
 
 def submit(db,name,i,kinds):
     return e.native("submit",{"name":name,"image":i})["id"]

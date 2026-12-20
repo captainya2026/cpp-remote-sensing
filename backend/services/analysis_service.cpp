@@ -1,3 +1,5 @@
+#include "../core/performance.hpp"
+#include "../engine/classification_metrics.hpp"
 #include "../engine/analysis_strategy.hpp"
 #include "../database/repositories.hpp"
 #include "../algorithms/farm_study.hpp"
@@ -115,7 +117,14 @@ class JobCatalog {
         return source;
     }
 public:
-    Json list(){
+    Json list(const Json& filter){
+        auto type=filter.value("kind",""),status=filter.value("status","");
+        auto needle=filter.value("query","");
+        auto fold=[](std::string s){
+            for(char& c:s)if(c>='A'&&c<='Z')c+='a'-'A';
+            return s;
+        };
+        needle=fold(needle);
         Json rows=Json::array();
         Statement names(db.db,"SELECT id,name FROM images");
         while(names.step())images.emplace(names.number(0),names.text(1));
@@ -131,7 +140,69 @@ public:
             FROM tasks t JOIN building_cases b ON b.task=t.id JOIN images i ON i.id=t.image_id
             WHERE t.requested_threshold='buildings' ORDER BY t.id DESC)");
         while(builds.step())rows.push_back({"B",builds.number(0),builds.text(1),"建筑物提取",builds.text(2),builds.text(3)});
-        return rows;
+        if(type.empty()&&status.empty()&&needle.empty())return rows;
+        Json selected=Json::array();
+        for(const auto& row:rows){
+            if((!type.empty()&&row[3]!=type)||(!status.empty()&&row[5]!=status))continue;
+            auto text=row[2].get<string>()+" "+row[4].get<string>();
+            if(fold(text).find(needle)!=string::npos)selected.push_back(row);
+        }
+        return selected;
+    }
+    Json layers(){
+        Statement names(db.db,"SELECT id,name FROM images");
+        while(names.step())images.emplace(names.number(0),names.text(1));
+        Statement query(db.db,R"sql(
+          SELECT '建筑物提取',id,json_array(image_id) FROM tasks
+          WHERE requested_threshold='buildings' AND state='completed' AND length(result)>0
+          UNION ALL
+          SELECT kind,id,params FROM runs
+          WHERE kind IN ('道路提取','耕地提取','变化监测') AND status='完成' AND length(result)>0
+          ORDER BY 2 DESC
+        )sql");
+        Json out=Json::array();
+        while(query.step()){
+            auto ids=Json::parse(query.text(2),nullptr,false);
+            if(!ids.is_array()||ids.size()!=(query.text(0)=="变化监测"?2:1))continue;
+            if(!std::all_of(ids.begin(),ids.end(),[&](const Json& id){
+                return id.is_number_integer()&&images.count(id.get<Id>());
+            }))continue;
+            out.push_back({query.text(0),query.number(1),describe(query.text(0),query.text(2))});
+        }
+        return out;
+    }
+    Json projects(){
+        Json out=Json::array();
+        Statement query(db.db,"SELECT id,name,image,jobs FROM projects ORDER BY id DESC");
+        while(query.step())out.push_back({{"id",query.number(0)},{"name",query.text(1)},
+                                         {"image",query.number(2)},{"jobs",query.text(3)}});
+        return out;
+    }
+    Json latest(const std::string& kind){
+        bool building=kind=="建筑物提取";
+        Statement q(db.db,building?
+            "SELECT id,state FROM tasks WHERE requested_threshold='buildings' ORDER BY id DESC":
+            "SELECT id,status FROM runs WHERE kind=? ORDER BY id DESC");
+        if(!building)q.bind(1,kind);
+        Json result=nullptr;
+        while(q.step()){
+            if(result.is_null())result={{"id",q.number(0)},{"status",q.text(1)},{"success",nullptr}};
+            if(q.text(1)=="completed"||q.text(1)=="完成"){
+                result["success"]=q.number(0);
+                break;
+            }
+        }
+        return result;
+    }
+    static Json performance(){
+        auto load=analysis::pool().load();
+        Database conn;
+        Statement counts(conn.db,"SELECT (SELECT count(*) FROM runs WHERE status='排队')+"
+            "(SELECT count(*) FROM tasks WHERE state='queued'),"
+            "(SELECT count(*) FROM runs WHERE status='运行中')+(SELECT count(*) FROM tasks WHERE state='running')");
+        counts.step();
+        return {{"workers",load.threads},{"active",load.active},{"pending",load.queued},
+            {"queued",counts.number(0)},{"running",counts.number(1)},{"rows",analysis::performance().snapshot()}};
     }
 };
 class Scheduler : public analysis::JobSource {
@@ -147,6 +218,7 @@ class Scheduler : public analysis::JobSource {
         Statement claim(db.db,"UPDATE runs SET status='运行中' WHERE id=? AND status='排队'");
         claim.bind(1,id);claim.step();
         if(!sqlite3_changes(db.db))return true;
+        analysis::Timer timer;
         string detail,blob,status="完成";
         try{
             auto output=tasks.execute(db,kind,Json::parse(params));
@@ -156,6 +228,7 @@ class Scheduler : public analysis::JobSource {
             status="失败";
             detail=Json{{"失败原因",ex.what()}}.dump(-1,' ',false,Json::error_handler_t::replace);
         }
+        analysis::performance().record(kind,timer.elapsed(),status=="完成");
         Statement finish(db.db,"UPDATE runs SET status=?,detail=?,result=? WHERE id=?");
         finish.bind(1,status);finish.bind(2,detail);
         if(!blob.empty())finish.blob(3,blob);
@@ -399,9 +472,23 @@ void install(httplib::Server& server){
                 else if(op=="barley")result=MathematicalAnalysis::barley(input);
                 else if(op=="ols")result=MathematicalAnalysis::ols(input);
                 else if(op=="weekly")result=MathematicalAnalysis::weekly(input);
-                else if(op=="fit")result=MathematicalAnalysis::fit(input);
+                else if(op=="classification")result=audit::classification(input);
+                else if(op=="fit"){
+                    analysis::Timer timer;
+                    try{
+                        result=MathematicalAnalysis::fit(input);
+                    }catch(...){
+                        analysis::performance().record("地块模型拟合",timer.elapsed(),false);
+                        throw;
+                    }
+                    analysis::performance().record("地块模型拟合",timer.elapsed(),true);
+                }
                 else if(op=="errors")result=MathematicalAnalysis::errors(input);
-                else if(op=="jobs")result=JobCatalog().list();
+                else if(op=="jobs")result=JobCatalog().list(input);
+                else if(op=="layers")result=JobCatalog().layers();
+                else if(op=="projects")result=JobCatalog().projects();
+                else if(op=="latest")result=JobCatalog().latest(input.at("kind"));
+                else if(op=="performance")result=JobCatalog::performance();
                 else if(op=="training")result=FarmStudy::training();
                 else if(op=="series")result=Season::assemble(input);
                 else if(op=="features")result=featureSeries(input);

@@ -1,17 +1,23 @@
-import json
-import sqlite3
 import streamlit as st
 import services.survey_engine as engine
 
 def jobs(db,items,types):
-    rows=engine.native("jobs",{})
     a,b,c,d=st.columns([3,2,2,1],vertical_alignment="bottom")
     q=a.text_input("查找记录",placeholder="编号、影像名或地块").strip().casefold()
     kind=b.selectbox("任务类别",["全部案例"]+types)
     status=c.selectbox("处理状态",["全部状态","排队","运行中","完成","失败"])
     d.button("刷新")
-    matched=[r for r in rows if (kind=="全部案例" or r[3]==kind) and (status=="全部状态" or r[5]==status)
-             and q in (str(r[2])+" "+r[4]).casefold()]
+    matched=engine.native("jobs",dict(query=q,kind="" if kind=="全部案例" else kind,
+                                      status="" if status=="全部状态" else status))
+    with st.expander("运行性能"):
+        stats=engine.native("performance",{})
+        st.write(f"任务排队 {stats['queued']} · 运行中 {stats['running']} · 工作线程 {stats['active']}/{stats['workers']} · 线程池待执行 {stats['pending']}")
+        if stats["rows"]:
+            st.dataframe([{"处理类型":row["kind"],"执行次数":row["count"],"失败":row["failed"],
+                "平均耗时 (ms)":round(row["meanMs"],2),"近期 P95 (ms)":round(row["p95Ms"],2)}
+                for row in stats["rows"]],hide_index=True)
+            st.caption("累计值自服务启动起计算。P95 取各类型最近 100 次以内的执行耗时，不含排队。")
+        else:st.write("服务启动后尚无执行记录。")
     # 讲解：记录数按当前筛选条件统计，选中一行后可管理编号或删除结果。
     if not matched:
         st.info("没有符合条件的记录。")
@@ -30,6 +36,14 @@ def jobs(db,items,types):
     with controls.container(border=True):
         st.write(f"{kind} · {code}　{state}　"+(("结果 "+(str(i) if building else uid)) if state=="完成" else ""))
         st.caption(source)
+        if state=="完成":
+            if kind in ("作物分类","作物估产"):
+                result=engine.requests.get(engine.API.removesuffix("/api")+"/desk/farm-report/"+uid,timeout=15)
+                if result.ok:st.download_button("下载农业分析报告",result.content,uid+".html","text/html")
+                else:st.warning("此记录暂时无法生成报告。")
+            else:
+                from views.case_view import report_links
+                report_links(uid,True)
         if state=="失败":
             sql="SELECT error FROM tasks WHERE id=?" if building else "SELECT detail FROM runs WHERE id=?"
             msg=db.execute(sql,(i,)).fetchone()

@@ -17,6 +17,7 @@
 
 namespace analysis {
 class WorkerPool {
+    int active=0;
     std::mutex mutex;
     std::condition_variable wake;
     std::queue<std::packaged_task<void()>> pending;
@@ -29,8 +30,11 @@ class WorkerPool {
             if(pending.empty())return;
             auto work=std::move(pending.front());
             pending.pop();
+            ++active;
             lock.unlock();
             work();
+            lock.lock();
+            --active;
         }
     }
     void shutdown(){
@@ -39,6 +43,11 @@ class WorkerPool {
         for(auto& t:workers)t.join();
     }
 public:
+    struct Load {size_t threads,queued;int active;};
+    Load load(){
+        std::lock_guard<std::mutex> lock(mutex);
+        return {workers.size(),pending.size(),active};
+    }
     WorkerPool(){
         try{for(int i=0;i<8;++i)workers.emplace_back([this]{worker();});}
         catch(...){shutdown();throw;}

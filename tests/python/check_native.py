@@ -180,6 +180,21 @@ def check(server,db):
     link=base+"report/"+str(result.json()["id"])
     report=requests.get(link,timeout=10).content.decode()
     assert "IoU 1.0000" in report and "16 / 有效 81" in report and "<svg" in report
+    assert "分区覆盖率" in report and "MCC 1.0000" in report
+    with db:
+        db.execute("INSERT INTO runs(kind,params,status,detail) VALUES('道路提取','[2]','失败','test')")
+    assert post("latest",dict(kind="道路提取"))["success"]==job
+    assert [row[1] for row in post("jobs",dict(kind="道路提取",status="完成",query=f"s{job}"))]==[job]
+    metrics=post("performance",{})
+    assert metrics["workers"]==8 and any(row["kind"]=="地块模型拟合" for row in metrics["rows"])
+    scores=post("classification",[[3,1],[1,3]])
+    assert scores["macroF1"]==.75 and scores["rows"][0]["confused"]==1
+    key=post("archive",[dict(kind="公开分类实验",source="<b>q</b>",detail=dict(labels=[1,2],matrix=[[3,1],[1,3]]))])[0]
+    layers=post("layers",{})
+    assert ["道路提取",job,"1"] in layers and all(row[0] not in ("作物分类","作物估产") for row in layers)
+    assert post("projects",{})==[]
+    page=requests.get(base+"farm-report/S"+str(key),timeout=10).content.decode()
+    assert "0.7500" in page and "&lt;b&gt;q&lt;/b&gt;" in page and "<b>q</b>" not in page
     requests.delete(link,timeout=10).raise_for_status()
     assert requests.get(link,timeout=10).status_code==404
     with db:
